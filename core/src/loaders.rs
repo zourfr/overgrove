@@ -4,6 +4,7 @@ use crate::{
     meta::{self, Library, Version, maven_path, parse, safe_rel},
     net::{self, CANCELLED, Job},
     store::{Loader, check_id},
+    sys,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -11,7 +12,6 @@ use std::{
     collections::HashMap,
     fs,
     io::Read,
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicBool, Ordering::Relaxed},
@@ -382,17 +382,19 @@ impl Install {
             let log = work.join("processor.log");
             let out = fs::File::create(&log).map_err(|e| format!("Couldn't write {}: {e}", log.display()))?;
             let err = out.try_clone().map_err(|e| e.to_string())?;
-            let mut child = Command::new(java)
+            let mut child = Command::new(java);
+            child
                 .arg("-Djava.awt.headless=true")
                 .arg("-cp")
-                .arg(classpath.join(";"))
+                .arg(classpath.join(sys::CLASS_SEP))
                 .arg(main_class(&jar)?)
                 .args(args)
                 .current_dir(&work)
                 .stdin(Stdio::null())
                 .stdout(out)
-                .stderr(err)
-                .creation_flags(0x0800_0000) // no console window
+                .stderr(err);
+            sys::hide(&mut child); // no window of its own
+            let mut child = child
                 .spawn()
                 .map_err(|e| format!("Couldn't start Java to set up {label}: {e}"))?;
             let status = loop {

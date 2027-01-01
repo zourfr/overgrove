@@ -5,6 +5,7 @@ use crate::{
     loaders::{self, Install},
     net::{self, Job},
     store::{Loader, check_id},
+    sys,
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -270,8 +271,17 @@ pub(crate) fn merge(child: Version, mut parent: Version) -> Version {
 /// What rules are judged against.
 pub(crate) struct Env {
     pub features: Vec<&'static str>,
-    /// Windows version as numbers, e.g. [10, 0, 26100].
+    /// The operating system Mojang's rules name: "windows" or "linux".
+    pub os: &'static str,
+    /// The operating system's version as numbers, e.g. [10, 0, 26100].
     pub os_version: Vec<u32>,
+}
+
+impl Env {
+    /// The environment this PC really answers with.
+    pub(crate) fn standard(features: &[&'static str]) -> Env {
+        Env { features: features.to_vec(), os: sys::RULE_OS, os_version: sys::os_version() }
+    }
 }
 
 fn numbers(version: &str) -> Vec<u32> {
@@ -280,11 +290,10 @@ fn numbers(version: &str) -> Vec<u32> {
 
 fn rule_applies(rule: &Value, env: &Env) -> bool {
     if let Some(os) = rule.get("os") {
-        if os["name"].as_str().is_some_and(|n| n != "windows") {
+        if os["name"].as_str().is_some_and(|n| n != env.os) {
             return false;
         }
-        // We are x86_64; Mojang's "x86" means 32-bit.
-        if os["arch"].as_str().is_some_and(|a| a != "x86_64" && a != "x64") {
+        if os["arch"].as_str().is_some_and(|a| !sys::arch_ok(a)) {
             return false;
         }
         // Old files use a regex, only ever "^10\." and the like.
@@ -393,7 +402,7 @@ impl Version {
             Ok(Job { url: a.url.clone(), path: dir.join(safe_rel(&rel)?), sha1: a.sha1.clone(), size: a.size })
         };
         for lib in self.libraries.iter().filter(|l| allowed(l.rules.as_deref(), env)) {
-            if let Some(classifier) = lib.natives.as_ref().and_then(|n| n.get("windows")) {
+            if let Some(classifier) = lib.natives.as_ref().and_then(|n| n.get(env.os)) {
                 let classifier = classifier.replace("${arch}", "64");
                 if let Some(a) = lib.downloads.as_ref().and_then(|d| d.classifiers.as_ref()?.get(&classifier)) {
                     let j = job(a, maven_path(&format!("{}:{classifier}", lib.name)))?;
@@ -436,7 +445,7 @@ mod tests {
     use serde_json::json;
 
     fn env(features: &[&'static str]) -> Env {
-        Env { features: features.to_vec(), os_version: vec![10, 0, 26100] }
+        Env { features: features.to_vec(), os: "windows", os_version: vec![10, 0, 26100] }
     }
 
     #[test]

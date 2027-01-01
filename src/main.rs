@@ -1,35 +1,65 @@
 //! Overgrove: a light Minecraft launcher.
-#![windows_subsystem = "windows"]
+#![cfg_attr(windows, windows_subsystem = "windows")]
+#[cfg(windows)]
 mod access;
+#[cfg(windows)]
 mod app;
+#[cfg(windows)]
 mod chrome;
+#[cfg(windows)]
 mod config;
+#[cfg(windows)]
 mod desktop;
+#[cfg(windows)]
 mod life;
+#[cfg(windows)]
 mod gfx;
+#[cfg(windows)]
 mod horizon_mods;
+#[cfg(windows)]
 mod math;
+#[cfg(windows)]
 mod modrinth;
+#[cfg(windows)]
 mod modset;
+#[cfg(windows)]
 mod net;
+#[cfg(windows)]
 mod party;
+#[cfg(windows)]
 mod report;
+#[cfg(windows)]
 mod rest;
+#[cfg(windows)]
 mod saves;
+#[cfg(windows)]
 mod schematic;
+#[cfg(windows)]
 mod setup;
+#[cfg(windows)]
 mod scene;
+#[cfg(windows)]
 mod tex;
+#[cfg(windows)]
 mod trophies;
+#[cfg(windows)]
 mod ui;
+#[cfg(windows)]
 mod update;
+#[cfg(windows)]
 mod win;
+#[cfg(windows)]
 mod world;
 
+#[cfg(windows)]
 use app::App;
+#[cfg(windows)]
 use gfx::Gfx;
+#[cfg(windows)]
 use std::{cell::{Cell, RefCell}, path::PathBuf, time::Instant};
+#[cfg(windows)]
 use ui::{Key, Ui};
+#[cfg(windows)]
 use windows::{
     Win32::{
         Foundation::*,
@@ -40,7 +70,9 @@ use windows::{
     core::*,
 };
 
+#[cfg(windows)]
 #[derive(Default)]
+#[cfg(windows)]
 struct Input {
     keys: Vec<Key>,
     press: Option<[f32; 2]>,
@@ -62,27 +94,34 @@ struct Input {
     asked: Option<desktop::Ask>,
     quit: bool,
 }
+#[cfg(windows)]
 impl Input {
     /// Whether something waits for an answer on the screen.
     fn waiting(&self) -> bool {
         self.moved || self.resized || self.press.is_some() || self.release || self.down || self.rpress.is_some() || self.rrelease || self.wheel != 0.0 || !self.keys.is_empty() || !self.drops.is_empty()
     }
 }
+#[cfg(windows)]
 thread_local!(static INPUT: RefCell<Input> = RefCell::new(Input::default()));
+#[cfg(windows)]
 type Frame = dyn FnMut() -> Result<bool>;
 // Draws one picture. Windows runs a loop of its own while the window is moved or resized, and calls it from there.
+#[cfg(windows)]
 thread_local!(static FRAME: Cell<Option<*mut Frame>> = const { Cell::new(None) });
 /// True when Overgrove is done. None while a picture is already being drawn.
+#[cfg(windows)]
 fn frame() -> Option<Result<bool>> {
     let f = FRAME.take()?;
     let r = unsafe { (*f)() };
     FRAME.set(Some(f));
     Some(r)
 }
+#[cfg(windows)]
 fn input<T>(f: impl FnOnce(&mut Input) -> T) -> T {
     INPUT.with(|i| f(&mut i.borrow_mut()))
 }
 
+#[cfg(windows)]
 extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let at = || [(l.0 & 0xffff) as i16 as f32, (l.0 >> 16 & 0xffff) as i16 as f32];
     if m == WM_MOUSEMOVE || m == WM_NCMOUSEMOVE {
@@ -207,8 +246,10 @@ extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
 }
 
 /// When the program began, to see how long opening takes.
+#[cfg(windows)]
 static BEGAN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
+#[cfg(windows)]
 fn main() {
     let _ = BEGAN.set(Instant::now());
     let _ = overgrove_core::BACKUP_PICTURE.set(app::backup_picture);
@@ -248,6 +289,7 @@ fn main() {
     }
 }
 
+#[cfg(windows)]
 fn run(ask: Option<desktop::Ask>, store: overgrove_core::Store) -> Result<()> {
     let mut gpu_accel = store.settings.gpu_acceleration;
     let driver = std::thread::spawn(move || gfx::Device::open(gpu_accel));
@@ -541,6 +583,7 @@ fn run(ask: Option<desktop::Ask>, store: overgrove_core::Store) -> Result<()> {
 }
 
 /// For testing: OVERGROVE_SCRIPT holds steps split by ";", such as "wait 2; shot home.png; skins; wait 1; quit".
+#[cfg(windows)]
 struct Script {
     steps: std::collections::VecDeque<String>,
     until: Instant,
@@ -557,6 +600,7 @@ struct Script {
     any: bool,
     done: bool,
 }
+#[cfg(windows)]
 impl Script {
     fn load() -> Script {
         let s = std::env::var("OVERGROVE_SCRIPT").unwrap_or_default();
@@ -621,6 +665,7 @@ impl Script {
     }
 }
 /// Draws the recap again on its own, large enough to share.
+#[cfg(windows)]
 fn card(app: &App, ui: &mut Ui, g: &Gfx, to: &std::path::Path) -> Result<()> {
     const K: f32 = 2.5;
     let [w, h] = app::recap::CARD;
@@ -633,6 +678,7 @@ fn card(app: &App, ui: &mut Ui, g: &Gfx, to: &std::path::Path) -> Result<()> {
     ui.end()?;
     shot(g, &t, &to.to_string_lossy())
 }
+#[cfg(windows)]
 fn shot(g: &Gfx, t: &ID3D11Texture2D, path: &str) -> Result<()> {
     unsafe {
         let mut d = D3D11_TEXTURE2D_DESC::default();
@@ -660,4 +706,13 @@ fn shot(g: &Gfx, t: &ID3D11Texture2D, path: &str) -> Result<()> {
         }
         Ok(())
     }
+}
+
+/// The interface is Windows' own for now: Direct3D 11, Direct2D and the borderless window.
+/// The engine it sits on runs on Linux already; see PORTING.md for what works and what is
+/// still to come.
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("Overgrove's graphical interface doesn't run on Linux yet. The engine it sits on does; see PORTING.md.");
+    std::process::exit(1);
 }

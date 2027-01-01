@@ -5,13 +5,13 @@ use crate::{
     net::{self, CANCELLED, Job},
     store::{Instance, Loader, check_id, game_dir},
 };
+use crate::sys;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashSet, VecDeque},
     fs,
     io::{BufRead, BufReader, Read, Write},
     net::{SocketAddr, TcpStream, UdpSocket},
-    os::windows::{io::AsRawHandle, process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
@@ -22,10 +22,10 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use windows::Win32::{
-    Foundation::{CloseHandle, HANDLE},
-    System::{JobObjects::*, ProcessStatus::*},
-};
+#[cfg(windows)]
+use std::os::windows::io::AsRawHandle;
+#[cfg(windows)]
+use windows::Win32::{Foundation::{CloseHandle, HANDLE}, System::JobObjects::*};
 
 pub const EULA_LINK: &str = "https://aka.ms/MinecraftEULA";
 /// Saving a big world takes a while; only a server that has said nothing for this long is ended.
@@ -128,8 +128,8 @@ pub fn prepare(root: &Path, i: &Instance, ask: &Ask, tick: &(dyn Fn(&str, f32) -
     let component = base.java_version.as_ref().map_or("jre-legacy", |j| j.component.as_str());
     let (javaw, jobs) = crate::launch::java_files(root, component)?;
     fetch(&net::missing(jobs), "Getting Java", [0.35, 0.6], &cancel, tick)?;
-    // The console needs java.exe; javaw.exe has none to talk to.
-    let java = javaw.with_file_name("java.exe");
+    // The console Java prints what the server says; the quiet one has nothing to talk to.
+    let java = sys::console_of(&javaw);
 
     let mut args = vec![format!("-Xmx{}M", ask.memory_mb.max(1024)), "-Dfile.encoding=UTF-8".into(), "-Dstdout.encoding=UTF-8".into(), "-Dstderr.encoding=UTF-8".into()];
     match i.loader {
@@ -201,8 +201,8 @@ fn knot(root: &Path, i: &Instance, dir: &Path, tick: &(dyn Fn(&str, f32) -> bool
         jobs.push(Job { url, path, sha1: Some(sha1), size: l["size"].as_u64().unwrap_or(0) });
     }
     fetch(&jobs, &format!("Getting {}", i.loader.label()), [0.6, 0.8], cancel, tick)?;
-    let mut args: Vec<String> = meta::arguments(profile["arguments"]["jvm"].as_array().map_or(&[][..], Vec::as_slice), &meta::Env { features: vec![], os_version: vec![10, 0] });
-    args.extend([format!("-D{property}=server.jar"), "-cp".into(), classpath.join(";"), main.into()]);
+    let mut args: Vec<String> = meta::arguments(profile["arguments"]["jvm"].as_array().map_or(&[][..], Vec::as_slice), &meta::Env::standard(&[]));
+    args.extend([format!("-D{property}=server.jar"), "-cp".into(), classpath.join(sys::CLASS_SEP), main.into()]);
     Ok(args)
 }
 
@@ -219,7 +219,10 @@ fn forge(root: &Path, i: &Instance, dir: &Path, java: &Path, tick: &(dyn Fn(&str
             let log = dir.join("installer.log");
             let out = fs::File::create(&log).map_err(|e| disk(&log, e))?;
             let err = out.try_clone().map_err(|e| disk(&log, e))?;
-            let mut child = Command::new(java).arg("-jar").arg(&install.installer).args(["--installServer", "."]).current_dir(dir).stdin(Stdio::null()).stdout(out).stderr(err).creation_flags(0x0800_0000).spawn().map_err(|e| format!("The {label} installer could not be started: {e}"))?;
+            let mut child = Command::new(java);
+            child.arg("-jar").arg(&install.installer).args(["--installServer", "."]).current_dir(dir).stdin(Stdio::null()).stdout(out).stderr(err);
+            sys::hide(&mut child);
+            let mut child = child.spawn().map_err(|e| format!("The {label} installer could not be started: {e}"))?;
             let job = JobHandle::holding(&child);
             let status = loop {
                 if let Some(s) = child.try_wait().map_err(|e| format!("The {label} installer could not be watched: {e}"))? {
@@ -240,14 +243,18 @@ fn forge(root: &Path, i: &Instance, dir: &Path, java: &Path, tick: &(dyn Fn(&str
     Ok(vec![format!("@{file}")])
 }
 
-/// The newest win_args.txt below libraries/, as a path from the server's folder.
+/// The newest of the loader's own argument files below libraries/, as a path from the server's folder.
+#[cfg(windows)]
+const ARGS_FILE: &str = "win_args.txt";
+#[cfg(not(windows))]
+const ARGS_FILE: &str = "unix_args.txt";
 fn win_args(dir: &Path) -> Option<String> {
     fn find(d: &Path, deep: u8, out: &mut Vec<(SystemTime, PathBuf)>) {
         for e in fs::read_dir(d).into_iter().flatten().flatten() {
             let p = e.path();
             if p.is_dir() && deep < 6 {
                 find(&p, deep + 1, out);
-            } else if e.file_name() == "win_args.txt" {
+            } else if e.file_name() == ARGS_FILE {
                 out.extend(e.metadata().and_then(|m| m.modified()).ok().map(|t| (t, p)));
             }
         }
@@ -551,10 +558,14 @@ pub struct Server {
     pub left_out: Vec<String>,
 }
 
-/// Windows ends the process with us, even if Overgrove crashes.
+/// Windows ends the process with us, even if Overgrove crashes. On Linux the server
+/// runs in a process group of its own (made at spawn), which is ended the same way.
+#[cfg(windows)]
 struct JobHandle(HANDLE);
 // SAFETY: a job's handle may be used and closed from any thread.
+#[cfg(windows)]
 unsafe impl Send for JobHandle {}
+#[cfg(windows)]
 impl JobHandle {
     fn holding(child: &Child) -> Option<JobHandle> {
         unsafe {
@@ -567,6 +578,7 @@ impl JobHandle {
         }
     }
 }
+#[cfg(windows)]
 impl Drop for JobHandle {
     fn drop(&mut self) {
         unsafe {
@@ -574,11 +586,24 @@ impl Drop for JobHandle {
         }
     }
 }
+#[cfg(not(windows))]
+struct JobHandle(u32);
+#[cfg(not(windows))]
+impl JobHandle {
+    fn holding(child: &Child) -> Option<JobHandle> {
+        // The group was made when the process was spawned; its number is the child's own id.
+        Some(JobHandle(child.id()))
+    }
+}
+#[cfg(not(windows))]
+impl Drop for JobHandle {
+    fn drop(&mut self) {
+        sys::end_group(self.0);
+    }
+}
 
 fn memory_of(child: &Child) -> u64 {
-    let mut m = PROCESS_MEMORY_COUNTERS::default();
-    let ok = unsafe { K32GetProcessMemoryInfo(HANDLE(child.as_raw_handle()), &mut m, size_of::<PROCESS_MEMORY_COUNTERS>() as u32) };
-    if ok.as_bool() { m.WorkingSetSize as u64 } else { 0 }
+    sys::process_memory_bytes(child.id()).unwrap_or(0)
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -593,7 +618,8 @@ impl Server {
     }
 
     fn spawn(mut command: Command, port: u16, left_out: Vec<String>, wait: Duration) -> Result<Server, String> {
-        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(0x0800_0000).spawn().map_err(|e| format!("The server could not be started: {e}"))?;
+        sys::hide(&mut command);
+        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("The server could not be started: {e}"))?;
         let Some(job) = JobHandle::holding(&child) else {
             let _ = child.kill();
             return Err("The server could not be tied to Overgrove, so it wasn't started. Try again.".into());

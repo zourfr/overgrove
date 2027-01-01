@@ -7,13 +7,21 @@ use crate::{
     net::{self, CANCELLED, Job, lock},
     ping::parse_address,
     store::{self, Instance, check_id},
+    sys,
+};
+#[cfg(windows)]
+use windows::{
+    Win32::{
+        Foundation::{HWND, LPARAM, RECT, WPARAM},
+        UI::WindowsAndMessaging::{EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE},
+    },
+    core::BOOL,
 };
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
     io::{BufRead, BufReader, Read, Seek, Write},
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
@@ -26,18 +34,8 @@ use std::{
 };
 pub(crate) mod horizon;
 
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, RECT, WPARAM},
-        System::SystemInformation::OSVERSIONINFOW,
-        UI::WindowsAndMessaging::*,
-    },
-    core::BOOL,
-};
-
 const JAVA_ALL: &str = "https://piston-meta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
 const ASSETS: &str = "https://resources.download.minecraft.net";
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Phase {
@@ -221,73 +219,12 @@ impl Launch {
 
     pub fn memory_mb(&self) -> Option<u64> {
         let pid = self.pid()?;
-        process_memory_mb(pid)
+        Some(sys::process_memory_bytes(pid)? >> 20)
     }
 
     pub fn cpu_time_ms(&self) -> Option<u64> {
         let pid = self.pid()?;
-        process_cpu_time_ms(pid)
-    }
-}
-
-#[repr(C)]
-struct ProcessMemoryCounters {
-    cb: u32,
-    page_fault_count: u32,
-    peak_working_set_size: usize,
-    working_set_size: usize,
-    quota_peak_paged_pool_usage: usize,
-    quota_paged_pool_usage: usize,
-    quota_peak_non_paged_pool_usage: usize,
-    quota_non_paged_pool_usage: usize,
-    pagefile_usage: usize,
-    peak_pagefile_usage: usize,
-}
-#[repr(C)]
-#[derive(Default)]
-struct FileTime {
-    low: u32,
-    high: u32,
-}
-#[link(name = "kernel32")]
-unsafe extern "system" {
-    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut std::ffi::c_void;
-    fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
-    fn K32GetProcessMemoryInfo(process: *mut std::ffi::c_void, counters: *mut ProcessMemoryCounters, cb: u32) -> i32;
-    fn GetProcessTimes(process: *mut std::ffi::c_void, create: *mut FileTime, exit: *mut FileTime, kernel: *mut FileTime, user: *mut FileTime) -> i32;
-}
-
-fn process_memory_mb(pid: u32) -> Option<u64> {
-    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
-    unsafe {
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if h.is_null() {
-            return None;
-        }
-        let mut c = std::mem::zeroed::<ProcessMemoryCounters>();
-        c.cb = size_of::<ProcessMemoryCounters>() as u32;
-        let ok = K32GetProcessMemoryInfo(h, &mut c, c.cb) != 0;
-        CloseHandle(h);
-        ok.then_some((c.working_set_size as u64) >> 20)
-    }
-}
-
-fn process_cpu_time_ms(pid: u32) -> Option<u64> {
-    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
-    unsafe {
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if h.is_null() {
-            return None;
-        }
-        let (mut cr, mut ex, mut ke, mut us) = (FileTime::default(), FileTime::default(), FileTime::default(), FileTime::default());
-        let ok = GetProcessTimes(h, &mut cr, &mut ex, &mut ke, &mut us) != 0;
-        CloseHandle(h);
-        if !ok {
-            return None;
-        }
-        let k = ((ke.high as u64) << 32) | ke.low as u64;
-        let u = ((us.high as u64) << 32) | us.low as u64;
-        Some((k + u) / 10_000)
+        sys::process_cpu_ms(pid)
     }
 }
 
@@ -417,7 +354,7 @@ pub(crate) fn java_files(root: &Path, component: &str) -> Result<(PathBuf, Vec<J
     let path = root.join("meta/java-all.json");
     let mut all: HashMap<String, HashMap<String, Vec<JavaEntry>>> = parse(&net::cached(JAVA_ALL, &path, None)?, &path)?;
     let entry = all
-        .get_mut("windows-x64")
+        .get_mut(sys::JAVA_RUNTIME)
         .and_then(|p| p.remove(component))
         .and_then(|v| v.into_iter().next())
         .ok_or_else(|| format!("Mojang has no Java \"{component}\" for this PC."))?;
@@ -429,7 +366,7 @@ pub(crate) fn java_files(root: &Path, component: &str) -> Result<(PathBuf, Vec<J
         let Some(raw) = file.downloads.and_then(|mut d| d.remove("raw")).filter(|_| file.kind == "file") else { continue };
         jobs.push(Job { url: raw.url, path: dir.join(safe_rel(&name)?), sha1: raw.sha1, size: raw.size });
     }
-    Ok((dir.join("bin/javaw.exe"), jobs))
+    Ok((sys::java_exe(&dir), jobs))
 }
 
 pub(crate) fn read_assets(path: &Path) -> Result<Assets, String> {
@@ -477,29 +414,17 @@ pub(crate) fn extract_natives(jar: &Path, exclude: &[String], to: &Path, again: 
     Ok(())
 }
 
-pub(crate) fn windows_version() -> Vec<u32> {
-    // GetVersionEx lies to programs without a manifest; this one doesn't.
-    windows::core::link!("ntdll.dll" "system" fn RtlGetVersion(info: *mut OSVERSIONINFOW) -> i32);
-    let mut v = OSVERSIONINFOW { dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32, ..Default::default() };
-    if unsafe { RtlGetVersion(&mut v) } != 0 {
-        return vec![10, 0, 19045];
-    }
-    vec![v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber]
-}
-
 fn supports_quick_play(v: &Version) -> bool {
     v.arguments.as_ref().is_some_and(|a| a.game.iter().any(|g| g.to_string().contains("is_quick_play_multiplayer")))
 }
 
-/// A Java chosen by the player: javaw.exe, java.exe, or the folder they're in.
+/// A Java chosen by the player: the quiet one, java itself, or the folder they're in.
 fn own_java(chosen: &str) -> Result<PathBuf, String> {
     let p = Path::new(chosen);
     let found = if p.is_file() {
-        // javaw has no console window.
-        let quiet = p.with_file_name("javaw.exe");
-        Some(if quiet.is_file() { quiet } else { p.into() })
+        Some(sys::own_java(p))
     } else {
-        [p.join("javaw.exe"), p.join("bin/javaw.exe")].into_iter().find(|p| p.is_file())
+        sys::java_candidates(p).into_iter().find(|p| p.is_file())
     };
     found.ok_or_else(|| format!("There's no Java at {chosen}. Change or clear the Java path for this instance."))
 }
@@ -637,7 +562,14 @@ fn cached_horizon(base: &Path, i: &Instance) -> Option<PathBuf> {
 /// The mod and shader APIs this instance's Horizon takes, from its own mouth. Before the first download, today's, which the old ones take too.
 pub fn horizon_apis(root: &Path, i: Option<&Instance>) -> [Vec<String>; 2] {
     let client = i.and_then(|i| cached_horizon(&root.join("horizon"), i)).filter(|e| !horizon::is_old(e)).map(|e| e.with_file_name("horizon-client.exe")).filter(|e| e.is_file());
-    let said = client.and_then(|e| Command::new(e).arg("--launch-api").stdin(Stdio::null()).creation_flags(CREATE_NO_WINDOW).output().ok()).and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok());
+    let said = client
+        .and_then(|e| {
+            let mut probe = Command::new(e);
+            probe.arg("--launch-api").stdin(Stdio::null());
+            sys::hide(&mut probe);
+            probe.output().ok()
+        })
+        .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok());
     ["mod", "shader"].map(|kind| {
         let list: Vec<String> = said.iter().flat_map(|v| v["content"][kind]["api"].as_array()).flatten().filter_map(|a| a.as_str().map(String::from)).collect();
         if list.is_empty() { vec!["0.2".into()] } else { list }
@@ -676,6 +608,12 @@ fn prepare_horizon(s: &Shared, root: &Path, instance: &Instance, who: &Player, j
     // Horizon has no demo: without a session it plays the whole game. So only an owner's own account starts it.
     if !matches!(who, Player::Account { .. }) {
         return Err("Horizon needs a Microsoft account that owns Minecraft, and has no demo. Sign in and choose that account to play it.".into());
+    }
+    #[cfg(not(windows))]
+    {
+        // Horizon's builds only exist as Windows programs, so none of this can run here.
+        let _ = (&s, &root, &instance, &join);
+        return Err("Horizon is Windows-only: its builds are Windows programs.".into());
     }
     s.note("Checking Horizon client")?;
     let horizon_base = root.join("horizon");
@@ -796,9 +734,10 @@ fn prepare_horizon(s: &Shared, root: &Path, instance: &Instance, who: &Player, j
             let made = horizon::prepare_old(s, root, horizon_dir, &prepare_exe)?;
             args.extend(["--resources".into(), made.to_string_lossy().into_owned()]);
         } else if prepare_exe.is_file() {
-            let api_out = Command::new(&prepare_exe)
-                .arg("--launch-api")
-                .creation_flags(CREATE_NO_WINDOW)
+            let mut probe = Command::new(&prepare_exe);
+            probe.arg("--launch-api");
+            sys::hide(&mut probe);
+            let api_out = probe
                 .output()
                 .ok()
                 .filter(|o| o.status.success())
@@ -810,14 +749,14 @@ fn prepare_horizon(s: &Shared, root: &Path, instance: &Instance, who: &Player, j
                 .unwrap_or(instance.version.as_str())
                 .to_string();
             let resources_dir = horizon_base.join("resources").join(&pinned_mc);
-            let checked = Command::new(&prepare_exe)
+            let mut check = Command::new(&prepare_exe);
+            check
                 .args(["--check", "--root"])
                 .arg(horizon_dir)
                 .arg("--output")
-                .arg(&resources_dir)
-                .creation_flags(CREATE_NO_WINDOW)
-                .status()
-                .is_ok_and(|st| st.success());
+                .arg(&resources_dir);
+            sys::hide(&mut check);
+            let checked = check.status().is_ok_and(|st| st.success());
             if !checked {
                 s.set(Phase::Installing, format!("Preparing Minecraft {pinned_mc} for Horizon"), 0.10);
                 let (version, _) = meta::resolve(root, &pinned_mc, crate::store::Loader::Vanilla, None, &s.cancel)?;
@@ -831,7 +770,7 @@ fn prepare_horizon(s: &Shared, root: &Path, instance: &Instance, who: &Player, j
                     all_jobs.push(job);
                     has_server_jar = true;
                 }
-                all_jobs.extend(version.libraries(root, &Env { features: vec![], os_version: windows_version() })?.jobs);
+                all_jobs.extend(version.libraries(root, &Env::standard(&[]))?.jobs);
                 let component = version.java_version.as_ref().map_or("jre-legacy", |j| j.component.as_str());
                 let (mojang_java, java_jobs) = java_files(root, component)?;
                 all_jobs.extend(java_jobs);
@@ -868,8 +807,8 @@ fn prepare_horizon(s: &Shared, root: &Path, instance: &Instance, who: &Player, j
                     .arg(java_home)
                     .args(["--progress", "json"])
                     .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .creation_flags(CREATE_NO_WINDOW);
+                    .stderr(Stdio::piped());
+                sys::hide(&mut cmd);
                 let mut child = cmd.spawn().map_err(|e| format!("Couldn't start horizon-prepare: {e}"))?;
                 let mut last_err = String::new();
                 if let Some(stdout) = child.stdout.take() {
@@ -968,7 +907,7 @@ fn prepare(s: &Shared, root: &Path, instance: &Instance, memory_mb: u32, who: &P
     if server_join.is_some() && supports_quick_play(&version) {
         features.push("is_quick_play_multiplayer");
     }
-    let env = Env { features, os_version: windows_version() };
+    let env = Env::standard(&features);
 
     let libs = version.libraries(root, &env)?;
     let client = version.client_job(root, mc)?;
@@ -1016,7 +955,7 @@ fn prepare(s: &Shared, root: &Path, instance: &Instance, memory_mb: u32, who: &P
 
     if let Some(install) = install.as_ref().filter(|_| !install_done) {
         let label = instance.loader.label();
-        install.run(root, &mojang_java.with_file_name("java.exe"), &s.cancel, &|i, n| {
+        install.run(root, &sys::console_of(&mojang_java), &s.cancel, &|i, n| {
             let text = format!("Setting up {label}, step {} of {n}", i + 1);
             s.set(Phase::Installing, text, files + (0.9 - files) * (i as f32 / n.max(1) as f32));
         })?;
@@ -1040,7 +979,7 @@ fn prepare(s: &Shared, root: &Path, instance: &Instance, memory_mb: u32, who: &P
 
     let mut classpath = libs.classpath;
     classpath.push(if install.is_some() { named_jar(root, &jar, &version.id)? } else { jar });
-    let classpath = classpath.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join(";");
+    let classpath = classpath.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join(sys::CLASS_SEP);
 
     let (name, uuid, token, xuid) = match who {
         Player::Demo => ("Player", "00000000000000000000000000000000", "0", "0"),
@@ -1066,7 +1005,7 @@ fn prepare(s: &Shared, root: &Path, instance: &Instance, memory_mb: u32, who: &P
         ("natives_directory", path(&natives)),
         ("library_directory", path(&root.join("libraries"))),
         ("classpath", classpath),
-        ("classpath_separator", ";".into()),
+        ("classpath_separator", sys::CLASS_SEP.into()),
         ("launcher_name", "Overgrove".into()),
         ("launcher_version", env!("CARGO_PKG_VERSION").into()),
         ("quickPlayMultiplayer", server_join.unwrap_or_default().into()),
@@ -1115,31 +1054,6 @@ fn prepare(s: &Shared, root: &Path, instance: &Instance, memory_mb: u32, who: &P
     }
 
     Ok(Ready { java: custom.unwrap_or(mojang_java), args, env: Vec::new(), stdin: None, session_file: None, game_dir, log: store::log_path(root, &instance.id) })
-}
-
-/// The visible top-level window belonging to a process.
-pub(crate) fn game_window(pid: u32) -> Option<HWND> {
-    struct Search {
-        pid: u32,
-        found: Option<HWND>,
-    }
-    unsafe extern "system" fn check(window: HWND, data: LPARAM) -> BOOL {
-        unsafe {
-            let search = &mut *(data.0 as *mut Search);
-            let mut pid = 0;
-            GetWindowThreadProcessId(window, Some(&mut pid));
-            let mut r = RECT::default();
-            if pid == search.pid && IsWindowVisible(window).as_bool() && GetWindowRect(window, &mut r).is_ok() && r.right > r.left && r.bottom > r.top {
-                search.found = Some(window);
-                return false.into();
-            }
-            true.into()
-        }
-    }
-    let mut search = Search { pid, found: None };
-    // Returns an error when the callback stops early, which is the success case.
-    let _ = unsafe { EnumWindows(Some(check), LPARAM(&mut search as *mut Search as isize)) };
-    search.found
 }
 
 /// The start of the log, where the startup messages are.
@@ -1215,16 +1129,60 @@ fn copy_log(from: impl Read, mut to: impl Write, secret: Option<&str>) {
     }
 }
 
-/// Asks the window to close, then kills the game if it hasn't after ~10 s.
+/// Asks the game to close, then kills it if it hasn't after ~10 s.
+#[cfg(windows)]
 fn close(child: &mut Child) {
-    if let Some(window) = game_window(child.id()) {
-        let _ = unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
-        for _ in 0..100 {
-            if !matches!(child.try_wait(), Ok(None)) {
-                return;
+    if sys::game_window_visible(child.id()) {
+        if let Some(window) = find_window_of(child.id()) {
+            let _ = unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+            for _ in 0..100 {
+                if !matches!(child.try_wait(), Ok(None)) {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(100));
             }
-            thread::sleep(Duration::from_millis(100));
         }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[cfg(windows)]
+pub(crate) fn find_window_of(pid: u32) -> Option<HWND> {
+    // The window's handle is only wanted here, so it is found again on the spot.
+    struct Search {
+        pid: u32,
+        found: Option<HWND>,
+    }
+    unsafe extern "system" fn check(window: HWND, data: LPARAM) -> BOOL {
+        unsafe {
+            let search = &mut *(data.0 as *mut Search);
+            let mut owner = 0;
+            GetWindowThreadProcessId(window, Some(&mut owner));
+            let mut r = RECT::default();
+            if owner == search.pid && IsWindowVisible(window).as_bool() && GetWindowRect(window, &mut r).is_ok() && r.right > r.left && r.bottom > r.top {
+                search.found = Some(window);
+                return false.into();
+            }
+            true.into()
+        }
+    }
+    let mut search = Search { pid, found: None };
+    // Returns an error when the callback stops early, which is the success case.
+    let _ = unsafe { EnumWindows(Some(check), LPARAM(&mut search as *mut Search as isize)) };
+    search.found
+}
+
+/// Linux has no window to ask: the process group is asked to leave (the JVM saves its
+/// world on the way out), and is ended if it hasn't after ~10 s.
+#[cfg(not(windows))]
+fn close(child: &mut Child) {
+    sys::stop_group(child.id());
+    for _ in 0..100 {
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(100));
     }
     let _ = child.kill();
     let _ = child.wait();
@@ -1250,14 +1208,16 @@ fn play(s: &Shared, ready: Ready, who: &Player) -> Result<(), String> {
         fs::write(f, text).map_err(|e| format!("Couldn't hand Horizon the sign-in: {e}"))?;
     }
     let mut session = Some(session);
-    let mut child = Command::new(&ready.java)
+    let mut command = Command::new(&ready.java);
+    command
         .args(&ready.args)
         .envs(ready.env)
         .current_dir(&ready.game_dir)
         .stdin(if ready.stdin.is_some() && ready.session_file.is_none() { Stdio::piped() } else { Stdio::null() })
         .stdout(input.try_clone().map_err(log_fail)?)
-        .stderr(input)
-        .creation_flags(CREATE_NO_WINDOW)
+        .stderr(input);
+    sys::hide(&mut command);
+    let mut child = command
         .spawn()
         .map_err(|e| format!("Couldn't start the game: {e}. Check that antivirus isn't blocking it."))?;
     s.pid.store(child.id(), Relaxed);
@@ -1285,7 +1245,7 @@ fn play(s: &Shared, ready: Ready, who: &Player) -> Result<(), String> {
             break child.wait();
         }
         if !playing {
-            if game_window(child.id()).is_some() {
+            if sys::game_window_visible(child.id()) {
                 playing = true;
                 session = None;
                 *lock(&s.playing_since) = Some(Instant::now());
@@ -1377,12 +1337,21 @@ mod tests {
         let mine = base.with_file_name("instances").join("h");
         fs::create_dir_all(&mine).unwrap();
         fs::write(mine.join("instance.json"), r#"{"id":"h","name":"h","version":"26.3","loader":"Horizon","loader_version":"v0.2.97"}"#).unwrap();
-        // 01 is still open in another window.
+        // 01 is still open in another window, which stops a rename on Windows only.
+        #[cfg(windows)]
         let open = fs::File::open(base.join("2026-01/x/horizon-client.exe")).unwrap();
         tidy_horizon(&base, &base.join("2026-04/x/horizon-client.exe"));
         let left = || { let mut l: Vec<_> = fs::read_dir(&base).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect(); l.sort(); l };
-        assert_eq!(left(), ["2026-01", "2026-03", "2026-04", "2026-05.part", "resources", "v0.2.97"]);
+        let want = {
+            let mut want = vec!["2026-03", "2026-04", "2026-05.part", "resources", "v0.2.97"];
+            #[cfg(windows)]
+            want.insert(0, "2026-01");
+            want
+        };
+        assert_eq!(left(), want);
+        #[cfg(windows)]
         assert!(base.join("2026-01/x/horizon-client.exe").exists());
+        #[cfg(windows)]
         drop(open);
         fs::remove_dir_all(base.parent().unwrap()).unwrap();
     }

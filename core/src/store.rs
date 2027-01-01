@@ -1,14 +1,8 @@
+use crate::sys;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     fs,
     path::{Path, PathBuf},
-};
-use windows::{
-    Win32::{
-        System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
-        UI::Shell::*,
-    },
-    core::PCWSTR,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Hash)]
@@ -221,12 +215,12 @@ impl Default for Settings {
 
 /// A quarter of the PC's RAM, kept between 2 and 4 GB.
 fn default_memory() -> u32 {
-    let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-    if unsafe { GlobalMemoryStatusEx(&mut m) }.is_err() {
+    let total = sys::total_memory_mb();
+    if total == 0 {
         return 2048;
     }
-    // Windows reports slightly less than the installed amount, so round to 256 MB.
-    let quarter = (m.ullTotalPhys / (4 << 20)) as u32;
+    // The amount on hand is rounded down, so aim a little high: to the next 256 MB.
+    let quarter = total >> 2;
     ((quarter + 128) / 256 * 256).clamp(2048, 4096)
 }
 
@@ -238,11 +232,8 @@ pub struct Store {
 
 impl Store {
     pub fn open() -> Store {
-        let root = std::env::var_os("OVERGROVE_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("Overgrove"));
-        // Absolute, with backslashes only: Java and the recycle bin both need it.
+        let root = std::env::var_os("OVERGROVE_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| sys::data_root());
+        // Absolute and whole: Java is given paths as they are, and nothing moves across drives.
         let root: PathBuf = std::path::absolute(&root).unwrap_or(root).components().collect();
         let settings = read_json(&root.join("settings.json")).unwrap_or_default();
         let mut instances: Vec<Instance> = fs::read_dir(root.join("instances"))
@@ -314,18 +305,13 @@ impl Store {
         Ok(i)
     }
 
-    /// Moves the instance folder to the Windows recycle bin.
+    /// Moves the instance folder out of sight: to the recycle bin, the trash, or set aside beside Overgrove's files.
     pub fn remove(&mut self, id: &str) -> Result<(), String> {
         check_id(id)?;
         let dir = self.root.join("instances").join(id);
         if dir.exists() {
-            let from: Vec<u16> = dir.as_os_str().to_string_lossy().encode_utf16().chain([0, 0]).collect();
-            // WANTNUKEWARNING: if a drive has no recycle bin, Windows asks instead of deleting for good.
-            let flags = FOF_ALLOWUNDO.0 | FOF_NOCONFIRMATION.0 | FOF_SILENT.0 | FOF_NOERRORUI.0 | FOF_WANTNUKEWARNING.0;
-            let mut op = SHFILEOPSTRUCTW { wFunc: FO_DELETE, pFrom: PCWSTR(from.as_ptr()), fFlags: flags as u16, ..Default::default() };
-            let code = unsafe { SHFileOperationW(&mut op) };
-            if code != 0 || op.fAnyOperationsAborted.as_bool() || dir.exists() {
-                return Err("Couldn't move it to the recycle bin. Close the game and any open files in its folder, then try again.".into());
+            if let Err(why) = sys::trash(&dir, &self.root.join("trash")) {
+                return Err(format!("It {why}. Close the game and any open files in its folder, then try again."));
             }
         }
         self.instances.retain(|i| i.id != id);

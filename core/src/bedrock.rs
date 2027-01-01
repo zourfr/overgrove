@@ -2,22 +2,24 @@
 //! The game keeps one folder for everything, so nothing here belongs to one instance alone.
 //! Only worlds and packs are ever opened: licences and bought content beside them are left alone.
 
-use crate::{launch::{Phase, game_window}, transfer::Progress};
+use crate::{launch::Phase, sys, transfer::Progress};
+#[cfg(windows)]
+use crate::launch::find_window_of;
 use serde_json::{Value, json};
 use std::{
     fs,
     io::{self, Read, Write},
-    os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering::Relaxed},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+#[cfg(windows)]
 use windows::{
     Win32::{
         Foundation::{CloseHandle, HANDLE, LPARAM, WAIT_TIMEOUT, WPARAM},
         System::{Diagnostics::ToolHelp::*, Registry::*, Threading::*},
-        UI::{Shell::ShellExecuteW, WindowsAndMessaging::{PostMessageW, SW_SHOWNORMAL, WM_CLOSE}},
+        UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE},
     },
     core::{HSTRING, PCWSTR, PWSTR, w},
 };
@@ -50,6 +52,13 @@ pub fn installed() -> Vec<Installed> {
     if let Some(base) = stand_in() {
         return [false, true].into_iter().filter(|p| folder_of(&base, *p).exists()).map(|preview| Installed { preview, version: "1.26.0.0".into(), app: String::new() }).collect();
     }
+    #[cfg(not(windows))]
+    {
+        // Bedrock comes from Microsoft Store, which is Windows-only.
+        Vec::new()
+    }
+    #[cfg(windows)]
+    {
     const AT: PCWSTR = w!("Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages");
     let mut out: Vec<Installed> = vec![];
     unsafe {
@@ -92,10 +101,11 @@ pub fn installed() -> Vec<Installed> {
     }
     out.sort_by_key(|i| i.preview);
     out
+    }
 }
 
 fn shell(what: &str) -> bool {
-    unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(what), None, None, SW_SHOWNORMAL) }.0 as usize > 32
+    sys::open_with(what)
 }
 
 /// The game's own page in Microsoft Store.
@@ -104,6 +114,7 @@ pub fn open_store(preview: bool) {
 }
 
 /// The running game, if any. Both editions share the program's name, so the folder tells them apart.
+#[cfg(windows)]
 fn process(preview: bool) -> Option<u32> {
     unsafe {
         let all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
@@ -133,7 +144,19 @@ fn process(preview: bool) -> Option<u32> {
     }
 }
 
+#[cfg(not(windows))]
+fn process(_preview: bool) -> Option<u32> {
+    None
+}
+
 /// Opens the game the way the Start menu does, or straight into one of its worlds, and stays until it closes.
+#[cfg(not(windows))]
+pub(crate) fn play(_preview: bool, _world: Option<&str>, _cancel: &AtomicBool, _say: &dyn Fn(Phase, &str, Option<u32>)) -> Result<(), String> {
+    Err("Minecraft Bedrock comes from Microsoft Store, which is Windows-only.".into())
+}
+
+/// Opens the game the way the Start menu does, or straight into one of its worlds, and stays until it closes.
+#[cfg(windows)]
 pub(crate) fn play(preview: bool, world: Option<&str>, cancel: &AtomicBool, say: &dyn Fn(Phase, &str, Option<u32>)) -> Result<(), String> {
     let game = installed().into_iter().find(|i| i.preview == preview).ok_or("Minecraft Bedrock isn't installed. Get it from Microsoft Store, then press Play again.")?;
     if stand_in().is_some() {
@@ -166,7 +189,7 @@ pub(crate) fn play(preview: bool, world: Option<&str>, cancel: &AtomicBool, say:
     loop {
         let handle: Option<HANDLE> = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }.ok();
         loop {
-            if !playing && (game_window(pid).is_some() || seen.elapsed().as_secs() > 20) {
+            if !playing && (find_window_of(pid).is_some() || seen.elapsed().as_secs() > 20) {
                 playing = true;
                 say(Phase::Playing, "Playing", Some(pid));
             }
@@ -175,7 +198,7 @@ pub(crate) fn play(preview: bool, world: Option<&str>, cancel: &AtomicBool, say:
                     // Asked, never forced: the game may be saving a world.
                     None => {
                         closing = Some(Instant::now());
-                        if let Some(window) = game_window(pid) {
+                        if let Some(window) = find_window_of(pid) {
                             let _ = unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
                         }
                     }
@@ -738,7 +761,7 @@ fn unpack(file: &Path, to: &Path, room: &mut Room, progress: Progress) -> Result
             fs::create_dir_all(at).map_err(disk)?;
             continue;
         }
-        if at.as_os_str().encode_wide().count() > 1000 {
+        if at.as_os_str().to_string_lossy().encode_utf16().count() > 1000 {
             return Err(bad("its folders are too deep"));
         }
         fs::create_dir_all(at.parent().unwrap_or(to)).map_err(disk)?;
@@ -825,6 +848,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)] // the game itself is Windows-only
     #[ignore = "looks at the game installed on this PC, without starting or changing it"]
     fn the_real_game() {
         let b = Bedrock::open(false);

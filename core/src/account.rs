@@ -1,8 +1,9 @@
 //! Accounts and sign-in.
 //!
 //! The full game is only for people who own it. A Microsoft account counts as owning it when
-//! its token record exists: a file encrypted by Windows for this user (DPAPI), written only
-//! after Mojang's services confirmed ownership. `accounts.json` alone proves nothing.
+//! its token record exists: a file kept for this user alone, written only after Mojang's
+//! services confirmed ownership. On Windows it is encrypted (DPAPI); on Linux the file is
+//! readable by its owner only. `accounts.json` alone proves nothing.
 
 use crate::{
     launch::Player,
@@ -20,10 +21,33 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use windows::Win32::{
-    Foundation::{HLOCAL, LocalFree},
-    Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData},
-};
+
+/// Windows encrypts or decrypts `data` for the current user only. Linux has no store of its
+/// own for secrets, so the bytes pass through unchanged and the file carrying them is made
+/// private instead (`write_record`).
+#[cfg(windows)]
+fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
+    use windows::Win32::{
+        Foundation::{HLOCAL, LocalFree},
+        Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData},
+    };
+    let input = CRYPT_INTEGER_BLOB { cbData: u32::try_from(data.len()).ok()?, pbData: data.as_ptr().cast_mut() };
+    let mut out = CRYPT_INTEGER_BLOB::default();
+    unsafe {
+        if protect {
+            CryptProtectData(&input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out).ok()?;
+        } else {
+            CryptUnprotectData(&input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out).ok()?;
+        }
+        let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        LocalFree(Some(HLOCAL(out.pbData.cast())));
+        Some(bytes)
+    }
+}
+#[cfg(not(windows))]
+fn dpapi(data: &[u8], _protect: bool) -> Option<Vec<u8>> {
+    Some(data.to_vec())
+}
 
 const LOGIN: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
 const SCOPE: &str = "XboxLive.signin offline_access";
@@ -65,22 +89,6 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// Windows encrypts or decrypts `data` for the current user only.
-fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
-    let input = CRYPT_INTEGER_BLOB { cbData: u32::try_from(data.len()).ok()?, pbData: data.as_ptr().cast_mut() };
-    let mut out = CRYPT_INTEGER_BLOB::default();
-    unsafe {
-        if protect {
-            CryptProtectData(&input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out).ok()?;
-        } else {
-            CryptUnprotectData(&input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out).ok()?;
-        }
-        let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
-        LocalFree(Some(HLOCAL(out.pbData.cast())));
-        Some(bytes)
-    }
-}
-
 fn record_path(root: &Path, id: &str) -> Option<PathBuf> {
     let plain = !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit());
     plain.then(|| root.join("accounts").join(format!("{id}.dat")))
@@ -96,11 +104,23 @@ fn write_record(root: &Path, r: &Record) -> Result<(), String> {
     let fail = |why: &str| format!("Couldn't save the sign-in: {why}");
     let path = record_path(root, &r.id).ok_or_else(|| fail("the account id is odd."))?;
     let plain = serde_json::to_vec(r).map_err(|e| fail(&e.to_string()))?;
-    let secret = dpapi(&plain, true).ok_or_else(|| fail("Windows couldn't encrypt it."))?;
+    let secret = dpapi(&plain, true).ok_or_else(|| fail("it couldn't be kept private."))?;
     let tmp = path.with_extension("tmp");
+    let write = |at: &Path| -> std::io::Result<()> {
+        #[cfg(not(windows))]
+        {
+            use std::io::Write;
+            use std::os::unix::fs::OpenOptionsExt;
+            // No encryption, so no reading either: only the owner may open this file.
+            std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(at)?.write_all(&secret)?;
+            Ok(())
+        }
+        #[cfg(windows)]
+        fs::write(at, &secret)
+    };
     path.parent()
         .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|_| fs::write(&tmp, secret))
+        .and_then(|_| write(&tmp))
         .and_then(|_| fs::rename(&tmp, &path))
         .map_err(|e| fail(&e.to_string()))
 }
@@ -235,7 +255,7 @@ impl Accounts {
 
 /// Java's `UUID.nameUUIDFromBytes("OfflinePlayer:" + name)`, which servers in offline mode use.
 fn offline_id(name: &str) -> Option<String> {
-    let mut h = net::windows_hash::<16>(net::MD5, format!("OfflinePlayer:{name}").as_bytes())?;
+    let mut h = net::data_hash::<16>(net::MD5, format!("OfflinePlayer:{name}").as_bytes())?;
     h[6] = h[6] & 0x0f | 0x30; // version 3
     h[8] = h[8] & 0x3f | 0x80;
     Some(net::hex(&h))
@@ -505,7 +525,14 @@ mod tests {
         let record = Record { id: id.into(), name: "Owner".into(), client_id: "c".into(), refresh: "REFRESHSECRET".into(), token: "TOKENSECRET".into(), expires: u64::MAX };
         write_record(&root, &record).unwrap();
         let file = fs::read(record_path(&root, id).unwrap()).unwrap();
+        #[cfg(windows)]
         assert!(!file.windows(6).any(|w| w == b"SECRET"), "tokens are encrypted on disk");
+        #[cfg(not(windows))]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // No encryption, so the file itself must keep the secret from every other user.
+            assert!(record_path(&root, id).unwrap().metadata().unwrap().permissions().mode() & 0o077 == 0, "tokens are private on disk");
+        }
         assert!(a.owns_game() && !a.full());
         a.select(id).unwrap();
         assert!(a.full());

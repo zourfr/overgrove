@@ -1,11 +1,11 @@
 //! Minecraft's server list ping.
 
+use crate::sys;
 use std::{
     io::{Read, Write},
     net::{IpAddr, TcpStream, ToSocketAddrs},
     time::{Duration, Instant},
 };
-use windows::{Win32::NetworkManagement::Dns::*, core::HSTRING};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ping {
@@ -41,27 +41,7 @@ pub(crate) fn parse_address(address: &str) -> Option<(&str, Option<u16>)> {
 }
 
 fn srv(host: &str) -> Option<(String, u16)> {
-    let name = HSTRING::from(format!("_minecraft._tcp.{host}"));
-    let mut list: *mut DNS_RECORDA = std::ptr::null_mut();
-    unsafe {
-        let status = DnsQuery_W(&name, DNS_TYPE_SRV, DNS_QUERY_STANDARD, None, &mut list, None);
-        if status.0 != 0 || list.is_null() {
-            return None;
-        }
-        // DnsQuery_W returns wide records despite the binding's type.
-        let mut record = list.cast::<DNS_RECORDW>();
-        let mut found = None;
-        while !record.is_null() {
-            if (*record).wType == DNS_TYPE_SRV.0 {
-                let data = (*record).Data.SRV;
-                found = data.pNameTarget.to_string().ok().map(|t| (t, data.wPort));
-                break;
-            }
-            record = (*record).pNext;
-        }
-        DnsFree(Some(list.cast()), DnsFreeRecordList);
-        found.filter(|(t, _)| !t.is_empty() && t != ".")
-    }
+    sys::srv(host)
 }
 
 fn varint(out: &mut Vec<u8>, mut v: u32) {

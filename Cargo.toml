@@ -1,6 +1,6 @@
 [package]
 name = "overgrove"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 license = "GPL-3.0-only"
 description = "A light Minecraft launcher"
@@ -12,12 +12,15 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha1 = "0.11.0"
 ureq = { version = "3.6.1", default-features = false, features = ["gzip", "native-tls"] }
-# Already part of `windows`; its COM macro needs the name.
-windows-core = "0.62.2"
-windows-numerics = "0.3"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 
-[dependencies.windows]
+[target.'cfg(windows)'.dependencies]
+# The interface is Windows' own; the engine above it runs everywhere.
+# `windows-core` is already part of `windows`; its COM macro needs the name.
+windows-core = "0.62.2"
+windows-numerics = "0.3"
+
+[target.'cfg(windows)'.dependencies.windows]
 version = "0.62.2"
 default-features = false
 features = [
@@ -54,7 +57,9 @@ features = [
     "Win32_UI_WindowsAndMessaging",
 ]
 
-[build-dependencies]
+# The build script runs on the machine that compiles it, and only ever compiles
+# the interface for Windows, so its crates are only wanted on a Windows host.
+[target.'cfg(windows)'.build-dependencies]
 windows = { version = "0.62.2", default-features = false, features = ["std", "Win32_Graphics_Direct3D_Fxc"] }
 
 [profile.release]

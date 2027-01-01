@@ -1,12 +1,26 @@
 //! Compiles the shaders and the Windows resources (icon, manifest) ahead of time, so nothing is compiled on the player's PC.
-use std::{env, fs, path::Path};
+use std::env;
+#[cfg(windows)]
+use std::{fs, path::Path};
+#[cfg(windows)]
 use windows::{Win32::Graphics::Direct3D::Fxc::*, core::PCSTR};
 
 fn main() {
-    let out = env::var("OUT_DIR").unwrap();
+    // The shaders and resources are Windows'. The interface itself is, for now: where
+    // Windows doesn't run the program, none of this is wanted and none of it compiles.
+    // The build script runs on the machine that compiles it, so the Windows work sits
+    // behind cfg(windows) below: compiling it somewhere else would never find these
+    // crates, and no early return is needed to keep it off other systems.
     println!("cargo:rerun-if-changed=src/shaders/scene.hlsl");
     println!("cargo:rerun-if-changed=assets/overgrove.ico");
     println!("cargo:rerun-if-changed=build.rs");
+    #[cfg(windows)]
+    build(&env::var("OUT_DIR").unwrap());
+}
+
+/// Everything that wants the Windows crates: the shaders into bytecode and the .res file.
+#[cfg(windows)]
+fn build(out: &str) {
     let src = fs::read("src/shaders/scene.hlsl").unwrap();
     for entry in ["vsMain", "vsShadow", "psShadow", "psBlock", "psSkin", "psWater", "psPortal", "psCloud", "psCard", "vsSky", "psSky"] {
         let (e, t) = (format!("{entry}\0"), if entry.starts_with("vs") { "vs_5_0\0" } else { "ps_5_0\0" });
@@ -24,11 +38,13 @@ fn main() {
     let res = Path::new(&out).join("overgrove.res");
     fs::write(&res, resources(&fs::read("assets/overgrove.ico").unwrap())).unwrap();
     println!("cargo:rustc-link-arg-bins={}", res.display());
+    println!("cargo:warning=shaders and resources written to {out}");
     // The libraries named in the exe come from System32 only.
     println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
 }
 
 /// A .res file, written by hand: every icon size, their group, and the manifest.
+#[cfg(windows)]
 fn resources(ico: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut entry = |kind: u16, name: u16, data: &[u8]| {
@@ -64,6 +80,7 @@ fn resources(ico: &[u8]) -> Vec<u8> {
 }
 
 /// What Task Manager and the file's Properties show.
+#[cfg(windows)]
 fn version() -> Vec<u8> {
     let v = env::var("CARGO_PKG_VERSION").unwrap();
     let mut n = v.split(['.', '-']).map(|n| n.parse::<u16>().unwrap_or(0)).chain([0; 4]);
@@ -85,6 +102,7 @@ fn version() -> Vec<u8> {
     block("VS_VERSION_INFO", 0, 52, &fixed, &[block("StringFileInfo", 1, 0, &[], &[table]), block("VarFileInfo", 1, 0, &[], &[translation])])
 }
 /// One piece of a version resource: sizes, name, value and pieces inside, each starting on a multiple of four.
+#[cfg(windows)]
 fn block(name: &str, text: u16, len: u16, value: &[u8], inside: &[Vec<u8>]) -> Vec<u8> {
     let mut b = vec![0, 0];
     b.extend(len.to_le_bytes());

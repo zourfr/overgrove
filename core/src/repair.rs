@@ -40,7 +40,7 @@ pub fn repair(root: &Path, instance: &Instance, progress: Progress) -> Result<Re
     check_id(&instance.id)?;
     let resolve = || meta::resolve(root, mc, instance.loader, instance.loader_version.as_deref(), &cancel);
     let (version, install) = resolve()?;
-    let env = Env { features: Vec::new(), os_version: launch::windows_version() };
+    let env = Env::standard(&[]);
 
     let libs = version.libraries(root, &env)?;
     let client = version.client_job(root, mc)?;

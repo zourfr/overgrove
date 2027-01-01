@@ -1,6 +1,4 @@
-[build]
-target = "x86_64-pc-windows-msvc"
-
+# The target is chosen by the builder: the workflows pass it, and a player builds for their own machine.
 [target.x86_64-pc-windows-msvc]
 # Control Flow Guard and shadow stacks: Windows ends the program when something bends its course.
 rustflags = ["-C", "target-feature=+crt-static", "-C", "control-flow-guard", "-C", "link-arg=/CETCOMPAT", "-C", "link-arg=/PDBALTPATH:overgrove.pdb"]

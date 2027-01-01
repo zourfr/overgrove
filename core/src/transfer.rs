@@ -6,6 +6,7 @@ use crate::{
     meta::{self, safe_rel},
     net::{self, CANCELLED, Job},
     store::{Instance, Loader, Store},
+    sys,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -326,7 +327,11 @@ fn from_log(game: &Path) -> (Option<String>, Loader, Option<String>) {
 /// Looks only in the launchers' standard places.
 fn find_in(appdata: &Path, home: &Path) -> Vec<Found> {
     let mut out = Vec::new();
+    // Windows keeps the official game in APPDATA; Linux puts it beside the player's own folder.
+    #[cfg(windows)]
     official(&appdata.join(".minecraft"), &mut out);
+    #[cfg(not(windows))]
+    official(&home.join(".minecraft"), &mut out);
     for (launcher, folder) in [("Prism Launcher", "PrismLauncher"), ("MultiMC", "MultiMC"), ("PolyMC", "PolyMC")] {
         multimc(launcher, &appdata.join(folder), &mut out);
     }
@@ -371,8 +376,7 @@ fn find_in(appdata: &Path, home: &Path) -> Vec<Found> {
 }
 
 pub fn find_profiles() -> Vec<Found> {
-    let var = |name: &str| PathBuf::from(std::env::var_os(name).unwrap_or_default());
-    let (appdata, home) = (var("APPDATA"), var("USERPROFILE"));
+    let (appdata, home) = sys::profile_roots();
     // Never search relative to wherever we happen to be running.
     if !appdata.is_absolute() || !home.is_absolute() {
         return Vec::new();
@@ -549,7 +553,7 @@ fn import_mrpack(store: &mut Store, zip: &mut Zip, progress: Progress) -> Result
         for (f, path, _) in &files {
             if !f.hashes.sha512.is_empty() {
                 let data = fs::read(game.join(path)).map_err(|e| format!("Couldn't read {path}: {e}"))?;
-                let hash = net::windows_hash::<64>(net::SHA512, &data);
+                let hash = net::data_hash::<64>(net::SHA512, &data);
                 if hash.is_some_and(|h| !net::hex(&h).eq_ignore_ascii_case(&f.hashes.sha512)) {
                     return Err(format!("{path} doesn't match the pack's checksum, so nothing was installed."));
                 }
@@ -789,7 +793,7 @@ mod tests {
         let file = &index("mods/x.jar", ok, "required").files[0];
         let entry = content_entry(file, "mods/x.jar", ok).unwrap();
         assert_eq!((entry["project"].as_str(), entry["version"].as_str(), entry["kind"].as_str()), (Some("AAAA"), Some("BBBB"), Some("mod")));
-        assert!(net::hex(&net::windows_hash::<64>(net::SHA512, b"abc").unwrap()).starts_with("ddaf35a193617aba"));
+        assert!(net::hex(&net::data_hash::<64>(net::SHA512, b"abc").unwrap()).starts_with("ddaf35a193617aba"));
         assert!(may_leave("saves/w/level.dat") && !may_leave("logs/latest.log") && !may_leave("config/x_token.json"));
     }
 
@@ -797,7 +801,12 @@ mod tests {
     fn finds_other_launchers_and_round_trips() {
         let root = temp("transfer");
         let (appdata, home) = (root.join("appdata"), root.join("home"));
-        put(&appdata.join(".minecraft/launcher_profiles.json"), r#"{"profiles":{"a":{"name":"Main","lastVersionId":"1.20.1","lastUsed":"2"},"b":{"name":"Old","lastVersionId":"1.8.9","lastUsed":"1"}}}"#);
+        // The official launcher keeps its profiles in the app data on Windows, in the home folder on Linux.
+        #[cfg(windows)]
+        let official = &appdata;
+        #[cfg(not(windows))]
+        let official = &home;
+        put(&official.join(".minecraft/launcher_profiles.json"), r#"{"profiles":{"a":{"name":"Main","lastVersionId":"1.20.1","lastUsed":"2"},"b":{"name":"Old","lastVersionId":"1.8.9","lastUsed":"1"}}}"#);
         put(&appdata.join("PrismLauncher/instances/p/mmc-pack.json"), r#"{"components":[{"uid":"net.minecraft","version":"1.21.1"},{"uid":"net.neoforged","version":"21.1.5"}]}"#);
         put(&appdata.join("PrismLauncher/instances/p/instance.cfg"), "[General]\nname=Prism One\n");
         put(&appdata.join("PrismLauncher/instances/p/.minecraft/saves/w/level.dat"), "world");

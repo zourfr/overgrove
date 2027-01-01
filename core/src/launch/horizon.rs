@@ -127,7 +127,7 @@ pub(super) fn prepare_old(s: &Shared, root: &Path, dir: &Path, prepare: &Path) -
     let assets = asset_list(root, &version, OLD)?;
     let client = version.client_job(root, OLD)?;
     let client_jar = client.path.clone();
-    let mut files: Vec<Job> = version.libraries(root, &Env { features: vec![], os_version: windows_version() })?.jobs;
+    let mut files: Vec<Job> = version.libraries(root, &Env::standard(&[]))?.jobs;
     files.extend(assets.jobs);
     files.push(client);
     let linked: Vec<PathBuf> = files.iter().map(|j| j.path.clone()).collect();
@@ -158,7 +158,8 @@ pub(super) fn prepare_old(s: &Shared, root: &Path, dir: &Path, prepare: &Path) -
     let (output, input) = std::io::pipe().map_err(failed)?;
     let mut command = Command::new(prepare);
     command.arg("--root").arg(dir).arg("--prepare").arg("--server-jar").arg(&server_jar).arg("--minecraft-dir").arg(&staged);
-    command.env("JAVA_HOME", home).env("HORIZON_HOME", &staged).stdin(Stdio::null()).creation_flags(CREATE_NO_WINDOW);
+    command.env("JAVA_HOME", home).env("HORIZON_HOME", &staged).stdin(Stdio::null());
+    sys::hide(&mut command);
     let mut child = command.stdout(input.try_clone().map_err(failed)?).stderr(input).spawn().map_err(failed)?;
     drop(command);
     // Its lines come seconds apart, so they are read elsewhere and Cancel is answered here.

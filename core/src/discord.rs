@@ -70,17 +70,34 @@ fn activity(p: &Presence) -> Value {
     a
 }
 
-fn connect(client_id: &str) -> Option<fs::File> {
+/// What Discord talks through: a named pipe on Windows, a socket in the runtime folder on Linux.
+#[cfg(windows)]
+type Conn = fs::File;
+#[cfg(not(windows))]
+type Conn = std::os::unix::net::UnixStream;
+
+fn connect(client_id: &str) -> Option<Conn> {
     (0..10).find_map(|n| {
-        let mut pipe = fs::OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\discord-ipc-{n}")).ok()?;
+        let mut pipe = open_conn(n)?;
         write_frame(&mut pipe, HANDSHAKE, &json!({"v": 1, "client_id": client_id})).ok()?;
         // Anything but a frame means it didn't take the id.
         (read_frame(&mut pipe).ok()?.0 == FRAME).then_some(pipe)
     })
 }
 
+#[cfg(windows)]
+fn open_conn(n: u32) -> Option<Conn> {
+    fs::OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\discord-ipc-{n}")).ok()
+}
+#[cfg(not(windows))]
+fn open_conn(n: u32) -> Option<Conn> {
+    // Discord's socket sits in the session's runtime folder; the ten at the end is a slot number.
+    let base = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() })));
+    Conn::connect(base.join(format!("discord-ipc-{n}"))).ok()
+}
+
 fn run(client_id: String, orders: Receiver<Value>) {
-    let mut pipe: Option<fs::File> = None;
+    let mut pipe: Option<Conn> = None;
     let mut showing = Value::Null;
     loop {
         // Every half minute, say it again: that notices Discord closing or starting.

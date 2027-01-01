@@ -14,21 +14,26 @@
 use overgrove_core::*;
 use std::time::{Duration, Instant};
 
-#[repr(C)]
-#[derive(Default)]
-struct MemoryCounters {
-    cb: u32,
-    faults: u32,
-    peak_working_set: usize,
-    rest: [usize; 7],
-}
-windows::core::link!("kernel32.dll" "system" fn K32GetProcessMemoryInfo(process: isize, counters: *mut MemoryCounters, cb: u32) -> i32);
-
+/// The launcher's own peak memory, where the operating system tells it. Zero where it doesn't.
+#[cfg(windows)]
 fn peak_mb() -> usize {
+    #[repr(C)]
+    #[derive(Default)]
+    struct MemoryCounters {
+        cb: u32,
+        faults: u32,
+        peak_working_set: usize,
+        rest: [usize; 7],
+    }
+    windows::core::link!("kernel32.dll" "system" fn K32GetProcessMemoryInfo(process: isize, counters: *mut MemoryCounters, cb: u32) -> i32);
     let mut c = MemoryCounters { cb: size_of::<MemoryCounters>() as u32, ..Default::default() };
     // -1 is the pseudo handle for this process.
     unsafe { K32GetProcessMemoryInfo(-1, &mut c, c.cb) };
     c.peak_working_set >> 20
+}
+#[cfg(not(windows))]
+fn peak_mb() -> usize {
+    0
 }
 
 fn main() {

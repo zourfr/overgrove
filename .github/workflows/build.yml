@@ -22,9 +22,15 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           if (-not (Select-String -Path Cargo.toml -SimpleMatch "version = `"$($env:TAG.Substring(1))`"")) { throw "Set the version in Cargo.toml to match $env:TAG first." }
-      - run: cargo test --locked
-      - run: cargo test --locked --manifest-path core/Cargo.toml
-      - run: cargo build --release --locked
+      - run: |
+          cargo test --locked --target x86_64-pc-windows-msvc 2>&1 | Tee-Object root-test.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - run: |
+          cargo test --locked --manifest-path core/Cargo.toml --target x86_64-pc-windows-msvc 2>&1 | Tee-Object core-test.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - run: |
+          cargo build --release --locked --target x86_64-pc-windows-msvc 2>&1 | Tee-Object build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         env:
           OVERGROVE_MICROSOFT_APP: ${{ secrets.OVERGROVE_MICROSOFT_APP }}
           OVERGROVE_DISCORD_APP: ${{ secrets.OVERGROVE_DISCORD_APP }}
@@ -35,6 +41,56 @@ jobs:
           path: |
             Overgrove.exe
             NEWS.md
+      - name: The error, if there was one
+        if: failure()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          '```' | Add-Content $env:GITHUB_STEP_SUMMARY
+          foreach ($f in @("root-test.log", "core-test.log", "build.log")) {
+            if (Test-Path $f) {
+              "=== $f ===" | Add-Content $env:GITHUB_STEP_SUMMARY
+              Get-Content $f -Tail 50 | Add-Content $env:GITHUB_STEP_SUMMARY
+            }
+          }
+          '```' | Add-Content $env:GITHUB_STEP_SUMMARY
+          $lines = foreach ($f in @("root-test.log", "core-test.log", "build.log")) {
+            if (Test-Path $f) { "=== $f ==="; Get-Content $f -Tail 40 }
+          }
+          $msg = ($lines | Select-Object -First 60) -join '%0A'
+          if ($msg.Length -gt 3000) { $msg = $msg.Substring(0, 3000) }
+          Write-Output "::error::$msg"
+          $all = Select-String -Path @("root-test.log", "core-test.log", "build.log") -Pattern '^error(\[E\d+\])?: ' -Context 0,1 | ForEach-Object { "{0} | {1}" -f $_.Line, ($_.Context.PostContext -join ' ') }
+          $all | Set-Content errors.txt
+          $all | Select-Object -First 10 | ForEach-Object { Write-Output "::error::$_" }
+          exit 0
+
+      - name: The errors, one by one (2)
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-Content errors.txt | Select-Object -Skip 10 -First 10 | ForEach-Object { Write-Output "::error::$_" }
+          exit 0
+
+      - name: The errors, one by one (3)
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-Content errors.txt | Select-Object -Skip 20 | ForEach-Object { Write-Output "::error::$_" }
+          exit 0
+
+      - name: What the build script did
+        if: failure()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Get-ChildItem "target\x86_64-pc-windows-msvc\debug\build\overgrove" -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Output "::error::HASH DIR: $($_.Name)"
+            if (Test-Path "$($_.FullName)\output") { Get-Content "$($_.FullName)\output" | Select-Object -First 15 | ForEach-Object { Write-Output "::error::  OUT: $_" } }
+            if (Test-Path "$($_.FullName)\stderr") { Get-Content "$($_.FullName)\stderr" | Select-Object -First 10 | ForEach-Object { Write-Output "::error::  ERR: $_" } }
+            if (Test-Path "$($_.FullName)\out") { Get-ChildItem "$($_.FullName)\out" | ForEach-Object { Write-Output "::error::  FILE $($_.Name) $($_.Length)" } }
+          }
+          exit 0
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -46,7 +102,14 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Overgrove
-      - run: gh release create $env:TAG Overgrove.exe --repo $env:REPO --title "Overgrove $env:TAG" --notes-file NEWS.md
+      - run: |
+          gh release view $env:TAG --repo $env:REPO
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:TAG Overgrove.exe --repo $env:REPO --title "Overgrove $env:TAG" --notes-file NEWS.md
+          } else {
+            gh release upload $env:TAG Overgrove.exe --repo $env:REPO --clobber
+            gh release edit $env:TAG --repo $env:REPO --notes-file NEWS.md
+          }
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}

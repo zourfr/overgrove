@@ -1,3 +1,8 @@
+## New in 0.2.1
+
+- **The engine runs on Linux.** Everything under the hood — instances, downloads, Java, starting the game, servers, import and export — now works on Linux as well, and every engine test runs on it. A release carries both files: Overgrove.exe for Windows, overgrove-linux for the engine. The picture part of the app is still Windows-only for now; the Linux program says so and points at PORTING.md.
+- On Linux, Java comes from Adoptium's Linux builds, the game's folders live where the desktop expects them, and Bedrock and Horizon answer that they wait for Windows builds of their own.
+
 ## New in 0.2.0
 
 - **Happy New Year 2027.** A theme in midnight blue and gold: fireworks, lanterns, party hats, a countdown on Home and a big show at midnight. Overgrove offers it once, and it is in Settings, Look. It leaves again after 0.2.2, and your own theme comes back. From 30 January to 13 February it turns red and gold for the Lunar New Year.

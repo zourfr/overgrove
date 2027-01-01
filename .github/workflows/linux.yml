@@ -1,0 +1,123 @@
+# Builds the engine on Linux: every test of the launching engine runs on its second
+# platform, and the engine builds with the interface waiting. The AppImage job waits
+# for the interface: turn the repository variable LINUX_GUI to 1 when it is ready.
+name: Linux
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      # openssl is wanted by the downloads (native-tls); ubuntu has it already.
+      - run: |
+          set -o pipefail
+          cargo test --locked --manifest-path core/Cargo.toml 2>&1 | tee core-test.log
+      - run: |
+          set -o pipefail
+          cargo build --release --locked 2>&1 | tee build.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: overgrove-linux
+          path: target/release/overgrove
+      - name: The error, if there was one
+        if: failure()
+        run: |
+          {
+            echo '```'
+            for f in core-test.log build.log; do
+              if [ -f "$f" ]; then echo "=== $f ==="; tail -n 60 "$f"; fi
+            done
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          MSG="$(for f in core-test.log build.log; do
+            if [ -f "$f" ]; then echo "=== $f ==="; tail -n 40 "$f"; fi
+          done | head -c 3000)"
+          echo "::error::${MSG//$'\n'/%0A}"
+      - name: The errors, one by one (1)
+        if: failure()
+        run: |
+          grep -E -A1 "^error(\[E[0-9]+\])?: " core-test.log build.log 2>/dev/null | grep -vE '^--$' | paste - - > errors.txt
+          head -n 10 errors.txt | while IFS=$'\t' read -r e l; do echo "::error::${e} ${l}"; done
+      - name: The errors, one by one (2)
+        if: failure()
+        run: |
+          tail -n +11 errors.txt | head -n 10 | while IFS=$'\t' read -r e l; do echo "::error::${e} ${l}"; done
+      - name: The errors, one by one (3)
+        if: failure()
+        run: |
+          tail -n +21 errors.txt | while IFS=$'\t' read -r e l; do echo "::error::${e} ${l}"; done
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: engine
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: |
+          set -o pipefail
+          cargo build --release --locked 2>&1 | tee build.log
+      - run: |
+          set -o pipefail
+          cargo test --locked --manifest-path core/Cargo.toml 2>&1 | tee core-test.log
+      - run: cp target/release/overgrove overgrove-linux
+      # The Windows workflow makes the release when it gets there first; whoever
+      # arrives second only adds its file again.
+      - run: gh release view "$TAG" --repo "$REPO" || gh release create "$TAG" --repo "$REPO" --title "Overgrove $TAG" --notes "See the notes on the release page."
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+      - run: gh release upload "$TAG" overgrove-linux --repo "$REPO" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+      - name: The error, if there was one
+        if: failure()
+        run: |
+          {
+            echo '```'
+            for f in core-test.log build.log; do
+              if [ -f "$f" ]; then echo "=== $f ==="; tail -n 50 "$f"; fi
+            done
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  appimage:
+    if: vars.LINUX_GUI == '1'
+    needs: engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: |
+          set -o pipefail
+          cargo build --release --locked 2>&1 | tee build.log
+        env:
+          OVERGROVE_MICROSOFT_APP: ${{ secrets.OVERGROVE_MICROSOFT_APP }}
+          OVERGROVE_DISCORD_APP: ${{ secrets.OVERGROVE_DISCORD_APP }}
+      - run: sh scripts/make-appimage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Overgrove-AppImage
+          path: Overgrove-*.AppImage
+      - name: The error, if there was one
+        if: failure()
+        run: |
+          {
+            echo '```'
+            if [ -f build.log ]; then echo "=== build.log ==="; tail -n 50 build.log; fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

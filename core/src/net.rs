@@ -77,22 +77,18 @@ pub(crate) fn sha1_of(path: &Path) -> Option<String> {
 
 /// Read in pieces: a game download is too big to hold in memory.
 pub(crate) fn sha256_of(path: &Path) -> Option<String> {
-    use windows::Win32::Security::Cryptography::*;
+    use sha2::{Digest, Sha256};
     let mut f = fs::File::open(path).ok()?;
-    let (mut hash, mut out) = (BCRYPT_HASH_HANDLE::default(), [0u8; 32]);
+    let mut hash = Sha256::new();
     let mut buf = vec![0; 64 * 1024];
-    unsafe {
-        BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &mut hash, None, None, 0).ok().ok()?;
-        let done = loop {
-            match f.read(&mut buf) {
-                Ok(0) => break BCryptFinishHash(hash, &mut out, 0).is_ok(),
-                Ok(n) if BCryptHashData(hash, &buf[..n], 0).is_ok() => {}
-                _ => break false,
-            }
-        };
-        let _ = BCryptDestroyHash(hash);
-        done.then(|| hex(&out))
+    loop {
+        match f.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => hash.update(&buf[..n]),
+            Err(_) => return None,
+        }
     }
+    Some(hex(&hash.finalize()))
 }
 
 fn disk(path: &Path, e: std::io::Error) -> String {
@@ -131,12 +127,17 @@ impl Drop for Slot {
 /// The file a download is written to. A big one has a steady name, so a later try finds what already came.
 /// Nobody else can open it meanwhile; a second download of the same thing gets a name of its own.
 fn part_file(job: &Job, name: &str) -> Result<(PathBuf, fs::File, bool), (String, bool)> {
+    #[cfg(windows)]
     use std::os::windows::fs::OpenOptionsExt;
     static SERIAL: AtomicUsize = AtomicUsize::new(0);
     // Only what can be checked afterwards is worth going on with.
     if job.size >= RESUME {
         let part = job.path.with_file_name(format!("{name}.part"));
-        if let Ok(f) = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).share_mode(0).open(&part) {
+        let mut open = fs::OpenOptions::new();
+        open.read(true).write(true).create(true).truncate(false);
+        #[cfg(windows)]
+        open.share_mode(0); // nobody else opens it meanwhile
+        if let Ok(f) = open.open(&part) {
             return Ok((part, f, true));
         }
     }
@@ -321,16 +322,21 @@ fn keep_if_json(new: &Path, path: &Path) -> Result<(), String> {
     fs::rename(new, path).map_err(|e| disk(path, e))
 }
 
-pub(crate) const MD5: usize = 0x21; // BCRYPT_*_ALG_HANDLE
-pub(crate) const SHA512: usize = 0x61;
+pub(crate) const MD5: usize = 16;
+pub(crate) const SHA512: usize = 64;
 
-/// MD5 or SHA-512 from Windows itself.
-pub(crate) fn windows_hash<const N: usize>(algorithm: usize, data: &[u8]) -> Option<[u8; N]> {
-    windows::core::link!("bcrypt.dll" "system" fn BCryptHash(algorithm: usize, secret: *const u8, secret_len: u32, input: *const u8, input_len: u32, output: *mut u8, output_len: u32) -> i32);
-    let mut out = [0; N];
-    let len = u32::try_from(data.len()).ok()?;
-    let status = unsafe { BCryptHash(algorithm, std::ptr::null(), 0, data.as_ptr(), len, out.as_mut_ptr(), N as u32) };
-    (status == 0).then_some(out)
+/// MD5 or SHA-512 of a few bytes, for offline names and pack files.
+pub(crate) fn data_hash<const N: usize>(algorithm: usize, data: &[u8]) -> Option<[u8; N]> {
+    use sha2::{Digest, Sha512};
+    let out: [u8; N] = match algorithm {
+        MD5 => {
+            use md5::Md5;
+            Md5::digest(data).as_slice().try_into().ok()?
+        }
+        SHA512 => Sha512::digest(data).as_slice().try_into().ok()?,
+        _ => return None,
+    };
+    Some(out)
 }
 
 /// One web service call: status and JSON answer (null if empty). Never put secrets in the URL.
