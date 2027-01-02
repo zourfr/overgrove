@@ -1,0 +1,1181 @@
+warning: unused import: `std::env`
+ --> build.rs:2:5
+  |
+2 | use std::env;
+  |     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `overgrove` (build script) generated 1 warning
+warning: unused imports: `Duration`, `Instant`, `Ordering::Relaxed`, and `thread`
+  --> core/src/bedrock.rs:13:32
+   |
+13 |     sync::atomic::{AtomicBool, Ordering::Relaxed},
+   |                                ^^^^^^^^^^^^^^^^^
+14 |     thread,
+   |     ^^^^^^
+15 |     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+   |            ^^^^^^^^  ^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `fs`
+ --> core/src/discord.rs:5:5
+  |
+5 |     fs,
+  |     ^^
+
+warning: unreachable statement
+   --> core/src/launch.rs:618:5
+    |
+616 |         return Err("Horizon is Windows-only: its builds are Windows programs.".into());
+    |         ------------------------------------------------------------------------------ any code following this expression is unreachable
+617 |     }
+618 |     s.note("Checking Horizon client")?;
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unreachable statement
+    |
+    = note: `#[warn(unreachable_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `encoded` is never used
+   --> core/src/bedrock.rs:236:4
+    |
+236 | fn encoded(s: &str) -> String {
+    |    ^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `overgrove-core` (lib) generated 4 warnings (run `cargo fix --lib -p overgrove-core` to apply 2 suggestions)
+warning: unused import: `GetGlDisplay`
+   --> src/gl.rs:387:62
+    |
+387 |         use glutin::display::{Display, DisplayApiPreference, GetGlDisplay};
+    |                                                              ^^^^^^^^^^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `GetGlDisplay`
+   --> src/gl.rs:529:62
+    |
+529 |         use glutin::display::{Display, DisplayApiPreference, GetGlDisplay};
+    |                                                              ^^^^^^^^^^^^
+
+warning: variable does not need to be mutable
+   --> src/linux.rs:514:13
+    |
+514 |     let mut flush = |cmd: char, nums: &[f32], at: &mut [f32; 2], start: &mut [f32; 2], out: &mut Vec<([f32; 2], [f32; 2])>| {
+    |         ----^^^^^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `el`
+   --> src/linux.rs:717:32
+    |
+717 |     fn window_event(&mut self, el: &winit::event_loop::ActiveEventLoop, id: winit::window::WindowId, event: winit::event::WindowEve...
+    |                                ^^ help: if this is intentional, prefix it with an underscore: `_el`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: irrefutable `if let` pattern
+   --> src/linux.rs:828:12
+    |
+828 |         if let Engine::Software { px, .. } = p.engine() {
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this pattern will always match, so the `if let` is useless
+    = help: consider replacing the `if let` with a `let`
+    = note: `#[warn(irrefutable_let_patterns)]` on by default
+
+warning: irrefutable `if let` pattern
+   --> src/linux.rs:877:20
+    |
+877 |                 if let Engine::Software { px, .. } = p.engine() {
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: this pattern will always match, so the `if let` is useless
+    = help: consider replacing the `if let` with a `let`
+
+warning: unused variable: `progs`
+   --> src/gl.rs:424:13
+    |
+424 |         let progs = Progs::compile(&gl).expect("every pass of the translated island shader links");
+    |             ^^^^^ help: if this is intentional, prefix it with an underscore: `_progs`
+
+warning: method `waiting` is never used
+  --> src/linux.rs:54:12
+   |
+52 | impl Input {
+   | ---------- method in this implementation
+53 |     /// Whether something waits for an answer on the screen.
+54 |     pub fn waiting(&self) -> bool {
+   |            ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: methods `line`, `clip_to`, `measure`, `centred`, and `picture_of` are never used
+   --> src/linux.rs:215:12
+    |
+126 | impl Paint {
+    | ---------- methods in this implementation
+...
+215 |     pub fn line(&mut self, a: Rect, radius: f32, c: Rgba) {
+    |            ^^^^
+...
+255 |     pub fn clip_to(&mut self, a: Option<Rect>) {
+    |            ^^^^^^^
+...
+266 |     pub fn measure(&mut self, s: &str, size: f32, bold: bool) -> f32 {
+    |            ^^^^^^^
+...
+383 |     pub fn centred(&mut self, s: &str, a: Rect, size: f32, bold: bool, c: Rgba) {
+    |            ^^^^^^^
+...
+427 |     pub fn picture_of(&self) -> &[u8] {
+    |            ^^^^^^^^^^
+
+warning: associated function `from_png` is never used
+   --> src/linux.rs:440:12
+    |
+439 | impl Image {
+    | ---------- associated function in this implementation
+440 |     pub fn from_png(data: &[u8]) -> Option<Image> {
+    |            ^^^^^^^^
+
+warning: method `on` is never used
+   --> src/linux.rs:627:8
+    |
+621 | impl Script {
+    | ----------- method in this implementation
+...
+627 |     fn on(&self) -> bool {
+    |        ^^
+
+warning: constant `MICROSOFT_APP` is never used
+ --> src/config.rs:4:11
+  |
+4 | pub const MICROSOFT_APP: &str = match option_env!("OVERGROVE_MICROSOFT_APP") { Some(v) => v, None => "" };
+  |           ^^^^^^^^^^^^^
+
+warning: constant `DISCORD_APP` is never used
+ --> src/config.rs:6:11
+  |
+6 | pub const DISCORD_APP: &str = match option_env!("OVERGROVE_DISCORD_APP") { Some(v) => v, None => "" };
+  |           ^^^^^^^^^^^
+
+warning: constant `REPOSITORY` is never used
+ --> src/config.rs:8:11
+  |
+8 | pub const REPOSITORY: &str = match option_env!("OVERGROVE_REPOSITORY") { Some(v) => v, None => "zourfr/overgrove" };
+  |           ^^^^^^^^^^
+
+warning: constant `VERSION` is never used
+ --> src/config.rs:9:11
+  |
+9 | pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+  |           ^^^^^^^
+
+warning: constant `TALL` is never used
+  --> src/life.rs:32:7
+   |
+32 | const TALL: f32 = 16.0;
+   |       ^^^^
+
+warning: function `curtain` is never used
+  --> src/life.rs:34:8
+   |
+34 | pub fn curtain() -> Mesh {
+   |        ^^^^^^^
+
+warning: function `curtains` is never used
+  --> src/life.rs:46:8
+   |
+46 | pub fn curtains(fall: Fall, clock: f32, yaw: f32) -> [M4; 2] {
+   |        ^^^^^^^^
+
+warning: constant `PETALS` is never used
+  --> src/life.rs:50:11
+   |
+50 | pub const PETALS: [&str; 4] = ["particle/cherry_0", "particle/cherry_3", "particle/cherry_6", "particle/cherry_9"];
+   |           ^^^^^^
+
+warning: function `petals` is never used
+  --> src/life.rs:52:8
+   |
+52 | pub fn petals(clock: f32) -> impl Iterator<Item = (usize, M4, f32)> {
+   |        ^^^^^^
+
+warning: fields `0`, `1`, `2`, and `3` are never read
+  --> src/life.rs:75:13
+   |
+75 | struct Cube([u8; 2], [f32; 3], [u8; 3], f32);
+   |        ---- ^^^^^^^  ^^^^^^^^  ^^^^^^^  ^^^
+   |        |
+   |        fields in this struct
+   |
+   = help: consider removing these fields
+
+warning: fields `role`, `at`, `over`, and `cubes` are never read
+  --> src/life.rs:77:5
+   |
+76 | struct Part {
+   |        ---- fields in this struct
+77 |     role: Role,
+   |     ^^^^
+78 |     at: V3,
+   |     ^^
+79 |     /// The second picture, such as a sheep's wool.
+80 |     over: bool,
+   |     ^^^^
+81 |     cubes: &'static [Cube],
+   |     ^^^^^
+
+warning: fields `parts`, `skin`, `wool`, and `sheet` are never read
+   --> src/life.rs:150:5
+    |
+149 | pub struct Animal {
+    |            ------ fields in this struct
+150 |     parts: &'static [Part],
+    |     ^^^^^
+151 |     pub skin: &'static str,
+    |         ^^^^
+152 |     pub wool: Option<&'static str>,
+    |         ^^^^
+153 |     /// The size its texture was drawn for. A sharper texture pack keeps the proportions.
+154 |     pub sheet: [f32; 2],
+    |         ^^^^^
+
+warning: methods `crown` and `meshes` are never used
+   --> src/life.rs:181:12
+    |
+179 | impl Animal {
+    | ----------- methods in this implementation
+180 |     /// The middle of the top of its head and how wide that is, if this part is the head.
+181 |     pub fn crown(&self, part: usize) -> Option<(V3, f32)> {
+    |            ^^^^^
+...
+187 |     pub fn meshes(&self) -> Vec<(Mesh, bool)> {
+    |            ^^^^^^
+
+warning: methods `player`, `ground`, `standing`, and `parts` are never used
+   --> src/life.rs:274:12
+    |
+221 | impl Herd {
+    | --------- methods in this implementation
+...
+274 |     pub fn player(&self) -> [i32; 2] {
+    |            ^^^^^^
+...
+277 |     pub fn ground(&self) -> &Ground {
+    |            ^^^^^^
+...
+280 |     pub fn standing(&self) -> Vec<[i32; 2]> {
+    |            ^^^^^^^^
+...
+284 |     pub fn parts(&self, ring: [f32; 4]) -> Vec<(&'static Animal, usize, M4)> {
+    |            ^^^^^
+
+warning: fields `summary`, `authors`, and `downloads` are never read
+  --> src/horizon_mods.rs:94:9
+   |
+90 | pub struct HorizonProject {
+   |            -------------- fields in this struct
+...
+94 |     pub summary: String,
+   |         ^^^^^^^
+95 |     pub authors: Vec<String>,
+   |         ^^^^^^^
+96 |     pub icon: Option<String>,
+97 |     pub downloads: u64,
+   |         ^^^^^^^^^
+   |
+   = note: `HorizonProject` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+
+warning: function `footprint` is never used
+ --> src/mem.rs:5:8
+  |
+5 | pub fn footprint() -> f32 {
+  |        ^^^^^^^^^
+
+warning: function `tidy` is never used
+  --> src/mem.rs:19:8
+   |
+19 | pub fn tidy() {
+   |        ^^^^
+
+warning: function `trim` is never used
+  --> src/mem.rs:25:8
+   |
+25 | pub fn trim() {
+   |        ^^^^
+
+warning: constant `API` is never used
+  --> src/modrinth.rs:11:7
+   |
+11 | const API: &str = "https://api.modrinth.com/v2";
+   |       ^^^
+
+warning: constant `IRIS` is never used
+  --> src/modrinth.rs:12:7
+   |
+12 | const IRIS: &str = "YL57xq9U";
+   |       ^^^^
+
+warning: constant `NOT_FOR` is never used
+  --> src/modrinth.rs:14:11
+   |
+14 | pub const NOT_FOR: &str = "has no version for";
+   |           ^^^^^^^
+
+warning: constant `CLASH` is never used
+  --> src/modrinth.rs:15:11
+   |
+15 | pub const CLASH: &str = "doesn't work together with";
+   |           ^^^^^
+
+warning: associated items `ALL`, `plural`, and `filters` are never used
+  --> src/modrinth.rs:27:15
+   |
+26 | impl Kind {
+   | --------- associated items in this implementation
+27 |     pub const ALL: [Kind; 5] = [Kind::Mod, Kind::ResourcePack, Kind::Shader, Kind::DataPack, Kind::ModPack];
+   |               ^^^
+28 |     pub fn plural(self) -> &'static str {
+   |            ^^^^^^
+...
+32 |     pub fn filters(self) -> &'static [(&'static str, &'static [&'static str])] {
+   |            ^^^^^^^
+
+warning: constant `SORTS` is never used
+  --> src/modrinth.rs:53:11
+   |
+53 | pub const SORTS: [(&str, &str); 5] = [("relevance", "Best match"), ("downloads", "Most downloaded"), ("follows", "Most followed"), (...
+   |           ^^^^^
+
+warning: associated function `of` is never used
+  --> src/modrinth.rs:62:12
+   |
+61 | impl Lock {
+   | --------- associated function in this implementation
+62 |     pub fn of(i: &Instance) -> Lock {
+   |            ^^
+
+warning: struct `Hit` is never constructed
+   --> src/modrinth.rs:134:12
+    |
+134 | pub struct Hit {
+    |            ^^^
+
+warning: struct `Page` is never constructed
+   --> src/modrinth.rs:146:12
+    |
+146 | pub struct Page {
+    |            ^^^^
+
+warning: constant `PAGE` is never used
+   --> src/modrinth.rs:150:11
+    |
+150 | pub const PAGE: u32 = 20;
+    |           ^^^^
+
+warning: function `search` is never used
+   --> src/modrinth.rs:151:8
+    |
+151 | pub fn search(q: &Query) -> Result<Page, String> {
+    |        ^^^^^^
+
+warning: struct `Shot` is never constructed
+   --> src/modrinth.rs:156:12
+    |
+156 | pub struct Shot {
+    |            ^^^^
+
+warning: struct `Licence` is never constructed
+   --> src/modrinth.rs:160:12
+    |
+160 | pub struct Licence {
+    |            ^^^^^^^
+
+warning: struct `Project` is never constructed
+   --> src/modrinth.rs:165:12
+    |
+165 | pub struct Project {
+    |            ^^^^^^^
+
+warning: fields `sha1` and `sha512` are never read
+   --> src/modrinth.rs:182:9
+    |
+181 | pub struct Hashes {
+    |            ------ fields in this struct
+182 |     pub sha1: String,
+    |         ^^^^
+183 |     #[serde(default)]
+184 |     pub sha512: String,
+    |         ^^^^^^
+    |
+    = note: `Hashes` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: fields `url`, `filename`, `primary`, `size`, and `hashes` are never read
+   --> src/modrinth.rs:188:9
+    |
+187 | pub struct File {
+    |            ---- fields in this struct
+188 |     pub url: String,
+    |         ^^^
+189 |     pub filename: String,
+    |         ^^^^^^^^
+190 |     pub primary: bool,
+    |         ^^^^^^^
+191 |     pub size: u64,
+    |         ^^^^
+192 |     pub hashes: Hashes,
+    |         ^^^^^^
+    |
+    = note: `File` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: fields `project_id`, `version_id`, and `dependency_type` are never read
+   --> src/modrinth.rs:196:9
+    |
+195 | pub struct Need {
+    |            ---- fields in this struct
+196 |     pub project_id: Option<String>,
+    |         ^^^^^^^^^^
+197 |     pub version_id: Option<String>,
+    |         ^^^^^^^^^^
+198 |     pub dependency_type: String,
+    |         ^^^^^^^^^^^^^^^
+    |
+    = note: `Need` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: multiple fields are never read
+   --> src/modrinth.rs:202:9
+    |
+201 | pub struct Version {
+    |            ------- fields in this struct
+202 |     pub id: String,
+    |         ^^
+203 |     pub project_id: String,
+    |         ^^^^^^^^^^
+204 |     pub version_number: String,
+    |         ^^^^^^^^^^^^^^
+205 |     pub version_type: String,
+    |         ^^^^^^^^^^^^
+206 |     #[serde(default)]
+207 |     pub date_published: String,
+    |         ^^^^^^^^^^^^^^
+208 |     #[serde(default)]
+209 |     pub game_versions: Vec<String>,
+    |         ^^^^^^^^^^^^^
+210 |     #[serde(default)]
+211 |     pub loaders: Vec<String>,
+    |         ^^^^^^^
+212 |     #[serde(default)]
+213 |     pub files: Vec<File>,
+    |         ^^^^^
+214 |     #[serde(default)]
+215 |     pub dependencies: Vec<Need>,
+    |         ^^^^^^^^^^^^
+216 |     #[serde(default)]
+217 |     pub changelog: Option<String>,
+    |         ^^^^^^^^^
+    |
+    = note: `Version` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: method `file` is never used
+   --> src/modrinth.rs:220:12
+    |
+219 | impl Version {
+    | ------------ method in this implementation
+220 |     pub fn file(&self) -> Result<&File, String> {
+    |            ^^^^
+
+warning: function `project` is never used
+   --> src/modrinth.rs:226:8
+    |
+226 | pub fn project(id: &str) -> Result<Project, String> {
+    |        ^^^^^^^
+
+warning: function `versions` is never used
+   --> src/modrinth.rs:229:8
+    |
+229 | pub fn versions(id: &str, k: Kind, lock: Option<&Lock>) -> Result<Vec<Version>, String> {
+    |        ^^^^^^^^
+
+warning: function `by_ids` is never used
+   --> src/modrinth.rs:244:8
+    |
+244 | pub fn by_ids(ids: &[&str], with_changelog: bool) -> Result<Vec<Version>, String> {
+    |        ^^^^^^
+
+warning: enum `IssueKind` is never used
+   --> src/modrinth.rs:253:10
+    |
+253 | pub enum IssueKind {
+    |          ^^^^^^^^^
+
+warning: struct `ModIssue` is never constructed
+   --> src/modrinth.rs:258:12
+    |
+258 | pub struct ModIssue {
+    |            ^^^^^^^^
+
+warning: field `fits` is never read
+   --> src/modrinth.rs:293:9
+    |
+268 | pub struct Item {
+    |            ---- field in this struct
+...
+293 |     pub fits: bool,
+    |         ^^^^
+    |
+    = note: `Item` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: methods `remove`, `check`, `check_issues`, and `install` are never used
+   --> src/modrinth.rs:381:12
+    |
+306 | impl Place {
+    | ---------- methods in this implementation
+...
+381 |     pub fn remove(&self, i: &Item) -> Result<(), String> {
+    |            ^^^^^^
+...
+386 |     pub fn check(&self) -> Result<Vec<Item>, String> {
+    |            ^^^^^
+...
+434 |     pub fn check_issues(&self) -> Result<Vec<ModIssue>, String> {
+    |            ^^^^^^^^^^^^
+...
+480 |     pub fn install(&self, k: Kind, id: &str, version: Option<Version>, world: Option<&str>, tick: &dyn Fn(&str, f32) -> bool) -> Re...
+    |            ^^^^^^^
+
+warning: multiple methods are never used
+   --> src/modset.rs:122:12
+    |
+ 46 | impl Place {
+    | ---------- methods in this implementation
+...
+122 |     pub fn arrange(&self, want: &dyn Fn(&Item) -> Option<bool>) -> Result<(), String> {
+    |            ^^^^^^^
+...
+131 |     pub fn move_over(&self, tick: &dyn Fn(&str, f32) -> bool) -> Result<Vec<String>, String> {
+    |            ^^^^^^^^^
+...
+158 |     fn hunt_file(&self) -> PathBuf {
+    |        ^^^^^^^^^
+...
+161 |     pub fn hunt(&self) -> Option<Hunt> {
+    |            ^^^^
+...
+165 |     pub fn follow(&self, h: &Hunt) -> Result<(), String> {
+    |            ^^^^^^
+...
+169 |     pub fn end_hunt(&self, h: &Hunt, leave_off: bool) -> Result<(), String> {
+    |            ^^^^^^^^
+...
+175 |     pub fn new_hunt(&self) -> Hunt {
+    |            ^^^^^^^^
+
+warning: function `changes` is never used
+   --> src/modset.rs:193:8
+    |
+193 | pub fn changes(i: &Item, lock: &Lock) -> Result<Vec<Block>, String> {
+    |        ^^^^^^^
+
+warning: methods `total` and `left` are never used
+   --> src/modset.rs:238:12
+    |
+232 | impl Hunt {
+    | --------- methods in this implementation
+...
+238 |     pub fn total(&self) -> usize {
+    |            ^^^^^
+...
+242 |     pub fn left(&self) -> u32 {
+    |            ^^^^
+
+warning: constant `KINDS` is never used
+   --> src/modset.rs:311:7
+    |
+311 | const KINDS: [(char, Kind); 3] = [('m', Kind::Mod), ('r', Kind::ResourcePack), ('s', Kind::Shader)];
+    |       ^^^^^
+
+warning: associated items `of_mods`, `code`, and `build` are never used
+   --> src/modset.rs:324:12
+    |
+322 | impl Shared {
+    | ----------- associated items in this implementation
+323 |     /// The instance an invite describes: these Modrinth mod versions and nothing else.
+324 |     pub fn of_mods(n: String, v: String, l: Loader, lv: Option<String>, versions: &[String]) -> Shared {
+    |            ^^^^^^^
+...
+328 |     pub fn code(i: &Instance, place: &Place) -> Result<(String, usize), String> {
+    |            ^^^^
+...
+362 |     pub fn build(&self, store: &mut Store, biome: String, place_of: &dyn Fn(&Store, &Instance) -> Place, tick: &dyn Fn(&str, f32) -...
+    |            ^^^^^
+
+warning: function `json` is never used
+  --> src/net.rs:45:8
+   |
+45 | pub fn json<T: DeserializeOwned>(url: &str) -> Result<T, String> {
+   |        ^^^^
+
+warning: function `post` is never used
+  --> src/net.rs:48:8
+   |
+48 | pub fn post<T: DeserializeOwned>(url: &str, body: &serde_json::Value) -> Result<T, String> {
+   |        ^^^^
+
+warning: function `post_form` is never used
+  --> src/net.rs:53:8
+   |
+53 | pub fn post_form<T: DeserializeOwned>(url: &str, fields: &[(&str, &str)]) -> Result<T, String> {
+   |        ^^^^^^^^^
+
+warning: function `escape` is never used
+  --> src/net.rs:60:8
+   |
+60 | pub fn escape(s: &str) -> String {
+   |        ^^^^^^
+
+warning: function `sha1_of` is never used
+   --> src/net.rs:104:8
+    |
+104 | pub fn sha1_of(p: &Path) -> Option<String> {
+    |        ^^^^^^^
+
+warning: function `skin_of` is never used
+   --> src/net.rs:175:8
+    |
+175 | pub fn skin_of(player: &str) -> Result<(String, Vec<u8>), String> {
+    |        ^^^^^^^
+
+warning: function `now` is never used
+  --> src/party.rs:21:8
+   |
+21 | pub fn now() -> i64 {
+   |        ^^^
+
+warning: method `key` is never used
+  --> src/party.rs:39:12
+   |
+38 | impl Look {
+   | --------- method in this implementation
+39 |     pub fn key(self) -> &'static str {
+   |            ^^^
+
+warning: function `lanterns` is never used
+   --> src/party.rs:121:8
+    |
+121 | pub fn lanterns(look: Look, clock: f32) -> Vec<Bit> {
+    |        ^^^^^^^^
+
+warning: function `hat` is never used
+   --> src/party.rs:140:8
+    |
+140 | pub fn hat(look: Look, wide: f32, head: M4) -> [Bit; 6] {
+    |        ^^^
+
+warning: function `confetti` is never used
+   --> src/party.rs:151:8
+    |
+151 | pub fn confetti(look: Look, t: f32, [x, y, z]: V3) -> impl Iterator<Item = Bit> {
+    |        ^^^^^^^^
+
+warning: function `number` is never used
+   --> src/party.rs:163:8
+    |
+163 | pub fn number() -> Mesh {
+    |        ^^^^^^
+
+warning: function `clean` is never used
+ --> src/report.rs:6:8
+  |
+6 | pub fn clean(s: &str) -> String {
+  |        ^^^^^
+
+warning: function `write` is never used
+  --> src/report.rs:44:8
+   |
+44 | pub fn write(what: &str, instance: &str, log: &str) -> String {
+   |        ^^^^^
+
+warning: function `address` is never used
+  --> src/report.rs:67:8
+   |
+67 | pub fn address(what: &str, body: &str) -> Option<String> {
+   |        ^^^^^^^
+
+warning: function `os_name` is never used
+  --> src/report.rs:79:4
+   |
+79 | fn os_name() -> String {
+   |    ^^^^^^^
+
+warning: function `watch` is never used
+  --> src/report.rs:83:8
+   |
+83 | pub fn watch(root: &Path) {
+   |        ^^^^^
+
+warning: struct `Scales` is never constructed
+  --> src/rest.rs:35:12
+   |
+35 | pub struct Scales {
+   |            ^^^^^^
+
+warning: constant `LIMIT` is never used
+  --> src/rest.rs:40:7
+   |
+40 | const LIMIT: f32 = 20.0;
+   |       ^^^^^
+
+warning: associated items `new` and `weigh` are never used
+  --> src/rest.rs:42:12
+   |
+41 | impl Scales {
+   | ----------- associated items in this implementation
+42 |     pub fn new() -> Scales {
+   |            ^^^
+...
+46 |     pub fn weigh(&mut self, idle: f32) {
+   |            ^^^^^
+
+warning: static `TEXTURES` is never used
+  --> src/saves.rs:12:8
+   |
+12 | static TEXTURES: OnceLock<PathBuf> = OnceLock::new();
+   |        ^^^^^^^^
+
+warning: function `set_textures` is never used
+  --> src/saves.rs:14:8
+   |
+14 | pub fn set_textures(dir: &Path) {
+   |        ^^^^^^^^^^^^
+
+warning: method `name` is never used
+  --> src/saves.rs:26:12
+   |
+24 | impl Dim {
+   | -------- method in this implementation
+25 |     pub const ALL: [Dim; 3] = [Dim::Overworld, Dim::Nether, Dim::End];
+26 |     pub fn name(self) -> &'static str {
+   |            ^^^^
+
+warning: function `made_in` is never used
+  --> src/saves.rs:65:8
+   |
+65 | pub fn made_in(world: &Path) -> Option<String> {
+   |        ^^^^^^^
+
+warning: associated function `new` is never used
+   --> src/saves.rs:476:12
+    |
+475 | impl Colours {
+    | ------------ associated function in this implementation
+476 |     pub fn new() -> Colours {
+    |            ^^^
+
+warning: function `stamp` is never used
+   --> src/saves.rs:604:8
+    |
+604 | pub fn stamp(dir: &Path, tx: i32, tz: i32) -> Option<[u8; 16]> {
+    |        ^^^^^
+
+warning: function `small_map` is never used
+   --> src/saves.rs:658:8
+    |
+658 | pub fn small_map(world: &Path) -> Option<Image> {
+    |        ^^^^^^^^^
+
+warning: function `load_schematic` is never used
+   --> src/schematic.rs:608:8
+    |
+608 | pub fn load_schematic(path: &Path, biome: &str) -> Result<(IslandFile, usize), String> {
+    |        ^^^^^^^^^^^^^^
+
+warning: variants `Instances` and `Browse` are never constructed
+  --> src/scene.rs:11:5
+   |
+ 9 | pub enum Page {
+   |          ---- variants in this enum
+10 |     Home,
+11 |     Instances,
+   |     ^^^^^^^^^
+12 |     Browse,
+   |     ^^^^^^
+   |
+   = note: `Page` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: variants `Walk`, `Run`, and `Wave` are never constructed
+  --> src/scene.rs:27:5
+   |
+24 | pub enum PreviewPose {
+   |          ----------- variants in this enum
+...
+27 |     Walk,
+   |     ^^^^
+28 |     Run,
+   |     ^^^
+29 |     Wave,
+   |     ^^^^
+   |
+   = note: `PreviewPose` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: variants `Strike`, `Land`, and `Slump` are never constructed
+  --> src/scene.rs:37:5
+   |
+32 | enum Pose {
+   |      ---- variants in this enum
+...
+37 |     Strike,
+   |     ^^^^^^
+38 |     Wave,
+39 |     Land,
+   |     ^^^^
+40 |     Show,
+41 |     Slump,
+   |     ^^^^^
+   |
+   = note: `Pose` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: method `turn` is never used
+   --> src/scene.rs:113:12
+    |
+111 | impl Cam {
+    | -------- method in this implementation
+112 |     /// Turns round the player and comes closer, never past the walls of the room or under the ground.
+113 |     pub fn turn(&mut self, [yaw, pitch]: [f32; 2], nearer: f32) {
+    |            ^^^^
+
+warning: fields `animals`, `trophies`, `party`, and `number` are never read
+   --> src/scene.rs:204:9
+    |
+139 | pub struct Scene {
+    |            ----- fields in this struct
+...
+204 |     pub animals: bool,
+    |         ^^^^^^^
+205 |     /// The trophies to stand on the island, a bit each.
+206 |     pub trophies: u16,
+    |         ^^^^^^^^
+207 |     /// The New Year look, and whether it is midnight.
+208 |     pub party: Option<(Look, bool)>,
+    |         ^^^^^
+209 |     /// Whether there is room for the number in the sky over Home.
+210 |     pub number: bool,
+    |         ^^^^^^
+
+warning: multiple methods are never used
+   --> src/scene.rs:240:12
+    |
+215 | impl Scene {
+    | ---------- methods in this implementation
+...
+240 |     pub fn room_ring(&self) -> f32 {
+    |            ^^^^^^^^^
+...
+272 |     pub fn set_spawn(&mut self, block: Option<[i32; 3]>) {
+    |            ^^^^^^^^^
+...
+279 |     pub fn set_biome(&mut self, biome: &str) {
+    |            ^^^^^^^^^
+...
+291 |     pub fn act(&mut self, act: Act) {
+    |            ^^^
+...
+328 |     pub fn portal_stands(&self) -> bool {
+    |            ^^^^^^^^^^^^^
+...
+331 |     pub fn act_seconds(&self) -> f32 {
+    |            ^^^^^^^^^^^
+...
+378 |     pub fn paint(&mut self, now: bool) {
+    |            ^^^^^
+...
+586 |     pub fn ray(&self, [x, y]: [f32; 2]) -> V3 {
+    |            ^^^
+...
+591 |     pub fn project(&self, p: V3, ui_size: [f32; 2]) -> Option<[f32; 2]> {
+    |            ^^^^^^^
+...
+688 |     pub fn portal_blocks(&self) -> impl Iterator<Item = M4> + '_ {
+    |            ^^^^^^^^^^^^^
+
+warning: function `arms` is never used
+  --> src/tex.rs:37:8
+   |
+37 | pub fn arms(i: &mut Image, slim: bool) {
+   |        ^^^^
+
+warning: function `is_slim` is never used
+   --> src/tex.rs:107:8
+    |
+107 | pub fn is_slim(i: &Image) -> bool {
+    |        ^^^^^^^
+
+warning: function `extract` is never used
+   --> src/tex.rs:185:8
+    |
+185 | pub fn extract(jar: &Path, dir: &Path) -> Result<(), String> {
+    |        ^^^^^^^
+
+warning: function `recycle` is never used
+  --> src/trash.rs:11:8
+   |
+11 | pub fn recycle(p: &std::path::Path, spare: &std::path::Path) -> std::result::Result<(), String> {
+   |        ^^^^^^^
+
+warning: field `0` is never read
+ --> src/trophies.rs:8:9
+  |
+8 |     Low(u8),
+  |     --- ^^
+  |     |
+  |     field in this variant
+  |
+help: consider changing the field to be of unit type to suppress this warning while preserving the field numbering, or remove the field
+  |
+8 -     Low(u8),
+8 +     Low(()),
+  |
+
+warning: fields `side`, `top`, and `shape` are never read
+  --> src/trophies.rs:15:5
+   |
+13 | pub struct Trophy {
+   |            ------ fields in this struct
+14 |     pub words: &'static str,
+15 |     side: &'static str,
+   |     ^^^^
+16 |     top: &'static str,
+   |     ^^^
+17 |     shape: Shape,
+   |     ^^^^^
+
+warning: function `mesh` is never used
+   --> src/trophies.rs:133:8
+    |
+133 | pub fn mesh(n: usize, tiles: &mut Tiles) -> Mesh {
+    |        ^^^^
+
+warning: function `local` is never used
+ --> src/when.rs:5:8
+  |
+5 | pub fn local(t: std::time::SystemTime) -> [u16; 5] {
+  |        ^^^^^
+
+warning: multiple associated items are never used
+   --> src/world.rs:89:12
+    |
+ 59 | impl Mesh {
+    | --------- associated items in this implementation
+...
+ 89 |     pub fn block(layer: u16) -> Mesh {
+    |            ^^^^^
+...
+ 95 |     pub fn card(uv: [u8; 4]) -> Mesh {
+    |            ^^^^
+...
+101 |     pub fn cloth(layer: u16) -> Mesh {
+    |            ^^^^^
+...
+109 |     pub fn track(deck: u16, rail: u16) -> Mesh {
+    |            ^^^^^
+...
+117 |     pub fn cart() -> [Mesh; 2] {
+    |            ^^^^
+...
+124 |     pub fn clouds(on: impl Fn(i32, i32) -> bool) -> Mesh {
+    |            ^^^^^^
+...
+145 |     pub fn limb(part: Limb, slim: bool, outer: bool) -> Mesh {
+    |            ^^^^
+...
+164 |     pub fn shell(&mut self, [u, v]: [u8; 2], low: P, [w, h, d]: [u8; 3], grow: f32) {
+    |            ^^^^^
+...
+180 |     pub fn hang(&mut self, [x, y, z]: P, [w, h]: [f32; 2]) {
+    |            ^^^^
+...
+185 |     pub fn cape() -> Mesh {
+    |            ^^^^
+
+warning: enum `Limb` is never used
+   --> src/world.rs:208:10
+    |
+208 | pub enum Limb {
+    |          ^^^^
+
+warning: field `tops` is never read
+   --> src/world.rs:897:9
+    |
+891 | pub struct Island {
+    |            ------ field in this struct
+...
+897 |     pub tops: Vec<i8>,
+    |         ^^^^
+
+warning: function `room` is never used
+   --> src/world.rs:919:8
+    |
+919 | pub fn room(tiles: &mut Tiles) -> Mesh {
+    |        ^^^^
+
+warning: `overgrove` (bin "overgrove" test) generated 106 warnings (run `cargo fix --bin "overgrove" -p overgrove --tests` to apply 5 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running unittests src/main.rs (target/debug/build/overgrove/e26d30332b409f7d/out/overgrove-e26d30332b409f7d)
+
+running 34 tests
+test horizon_mods::tests::brings_what_a_mod_needs ... ok
+test horizon_mods::tests::misplaced_mods_move_and_withdrawn_ones_go_off ... ok
+test horizon_mods::tests::real_library ... ignored
+MESA-EGL: warning: DRI3 error: Could not get DRI3 device
+MESA-EGL: warning: Ensure your X server supports DRI3 to get accelerated rendering
+test horizon_mods::tests::offers_only_what_it_can_trust_and_load ... ok
+test life::tests::weather_fits_the_island_and_the_season ... ok
+test horizon_mods::tests::mods_are_switched_on_and_listed ... ok
+test modrinth::tests::descriptions ... ok
+test modrinth::tests::facets_follow_the_instance ... ok
+test modset::tests::an_earlier_setup_comes_back ... ok
+test modset::tests::share_codes_carry_only_what_is_safe ... ok
+test net::tests::picture_preserves_rgba_channels ... FAILED
+test modset::tests::finds_whichever_mod_is_broken ... ok
+test party::tests::comes_and_goes_on_the_right_days ... ok
+test report::tests::private_things_leave ... ok
+test rest::tests::rests_by_the_rules ... ok
+test gl::tests::every_pass_links ... ok
+test saves::tests::a_chunk_is_read_from_above_and_cut_into_an_island ... ok
+test saves::tests::a_servers_world_gets_its_name_and_the_newer_player ... ok
+test saves::tests::lz4_blocks_are_read ... ok
+test saves::tests::places_come_from_both_kinds_of_level_dat ... ok
+test saves::tests::unknown_blocks_become_plain_ones ... ok
+test saves::tests::damaged_files_give_nothing_and_do_no_harm ... ok
+test scene::tests::the_room_comes_and_goes ... ok
+test schematic::tests::damaged_sizes_are_refused ... ok
+test schematic::tests::gzip_stored_roundtrip ... ok
+test schematic::tests::litematic_bit_packing ... ok
+test schematic::tests::nbt_and_schem_decode ... ok
+test tex::tests::a_solid_hat_on_an_old_skin_is_no_hat ... ok
+test trophies::tests::earned_from_old_and_new_layouts_and_broken_files_say_nothing ... ok
+test life::tests::animals_stay_on_the_ground_and_out_of_the_way ... ok
+test world::tests::island_file_roundtrip_and_raycast ... ok
+test trophies::tests::every_biome_has_room_for_all_of_them ... ok
+test scene::tests::files_arrive_by_minecart ... ok
+test party::tests::nothing_flies_wild_and_the_show_stays_small ... ok
+
+failures:
+
+---- net::tests::picture_preserves_rgba_channels stdout ----
+
+thread 'net::tests::picture_preserves_rgba_channels' (8314) panicked at src/net.rs:234:70:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    net::tests::picture_preserves_rgba_channels
+
+test result: FAILED. 32 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.91s
+
+error: test failed, to rerun pass `--bin overgrove`
+=== what the compiler wanted ===
+=== glutin 0.32 signatures, as written ===
+52:    unsafe fn find_configs(
+53-        &self,
+54-        template: ConfigTemplate,
+55-    ) -> Result<Box<dyn Iterator<Item = Self::Config> + '_>>;
+56-
+57-    /// Create the graphics platform context.
+58-    ///
+--
+74:    unsafe fn create_context(
+75-        &self,
+76-        config: &Self::Config,
+77-        context_attributes: &ContextAttributes,
+78-    ) -> Result<Self::NotCurrentContext>;
+79-
+80-    /// Create the surface that can be used to render into native window.
+--
+87:    unsafe fn create_window_surface(
+88-        &self,
+89-        config: &Self::Config,
+90-        surface_attributes: &SurfaceAttributes<WindowSurface>,
+91-    ) -> Result<Self::WindowSurface>;
+92-
+93-    /// Create the surface that can be used to render into pbuffer.
+--
+99:    unsafe fn create_pbuffer_surface(
+100-        &self,
+101-        config: &Self::Config,
+102-        surface_attributes: &SurfaceAttributes<PbufferSurface>,
+103-    ) -> Result<Self::PbufferSurface>;
+104-
+105-    /// Create the surface that can be used to render into pixmap.
+--
+112:    unsafe fn create_pixmap_surface(
+113-        &self,
+114-        config: &Self::Config,
+115-        surface_attributes: &SurfaceAttributes<PixmapSurface>,
+116-    ) -> Result<Self::PixmapSurface>;
+117-
+118-    /// Return the address of an OpenGL function.
+--
+125:    fn get_proc_address(&self, addr: &CStr) -> *const ffi::c_void;
+126-
+127-    /// Helper to obtain the information about the underlying display.
+128-    ///
+129-    /// This function is intended to be used for logging purposes to help with
+130-    /// troubleshooting issues.
+131-    fn version_string(&self) -> String;
+--
+267:    unsafe fn find_configs(
+268-        &self,
+269-        template: ConfigTemplate,
+270-    ) -> Result<Box<dyn Iterator<Item = Self::Config> + '_>> {
+271-        match self {
+272-            #[cfg(egl_backend)]
+273-            Self::Egl(display) => unsafe {
+--
+291:    unsafe fn create_context(
+292-        &self,
+293-        config: &Self::Config,
+294-        context_attributes: &ContextAttributes,
+=== how the EGL backend reads the display handle ===
+=== pbuffer build, in full ===
+impl SurfaceAttributesBuilder<PbufferSurface> {
+    /// Request the largest pbuffer.
+    pub fn with_largest_pbuffer(mut self, largest_pbuffer: bool) -> Self {
+        self.attributes.largest_pbuffer = largest_pbuffer;
+        self
+    }
+
+    /// The same as in
+    /// [`SurfaceAttributesBuilder::<WindowSurface>::with_single_buffer`].
+    pub fn with_single_buffer(mut self, single_buffer: bool) -> Self {
+        self.attributes.single_buffer = single_buffer;
+        self
+    }
+
+    /// Build the surface attributes suitable to create a pbuffer surface.
+    pub fn build(
+        mut self,
+        width: NonZeroU32,
+        height: NonZeroU32,
+    ) -> SurfaceAttributes<PbufferSurface> {
+        self.attributes.width = Some(width);
+        self.attributes.height = Some(height);
+        self.attributes
+    }
+}
+
+impl SurfaceAttributesBuilder<PixmapSurface> {
+    /// Build the surface attributes suitable to create a pixmap surface.
+    pub fn build(mut self, native_pixmap: NativePixmap) -> SurfaceAttributes<PixmapSurface> {
+        self.attributes.native_pixmap = Some(native_pixmap);
+        self.attributes
+    }
+}
+
+/// Attributes which are used for creating a particular surface.
+#[derive(Default, Debug, Clone)]
