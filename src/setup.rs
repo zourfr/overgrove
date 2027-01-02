@@ -108,7 +108,7 @@ fn links() -> [PathBuf; 2] {
     }
     [win::known(&FOLDERID_Programs), win::known(&FOLDERID_Desktop)].map(|d| d.unwrap_or_default().join("Overgrove.lnk"))
 }
-fn same(a: &Path, b: &Path) -> bool {
+pub fn same(a: &Path, b: &Path) -> bool {
     fs::canonicalize(a).ok().zip(fs::canonicalize(b).ok()).is_some_and(|(a, b)| a == b)
 }
 
