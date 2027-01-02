@@ -1,9 +1,14 @@
 //! Photo mode: the interface goes away, the player poses, and the view is saved as a large picture.
 //! The camera and the pose live in `scene.rs`, the offscreen drawing in `gfx.rs`.
 use super::{App, News};
-use crate::{gfx::Gfx, life::Fall, scene::Cam, ui::*, win};
+#[cfg(windows)]
+use crate::gfx::Gfx;
+#[cfg(not(windows))]
+use crate::linux::Gfx;
+use crate::{life::Fall, scene::Cam, ui::*, win};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
+#[cfg(windows)]
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
 pub const POSES: [&str; 8] = ["Standing", "Waving", "Sitting", "Running", "Arms folded", "Looking up", "Sneaking", "Cheering"];
@@ -200,8 +205,13 @@ impl App {
         let ui = [window.0 as f32, window.1 as f32];
         let scale = (ui[1] / self.photo_height.max(1.0)).max(0.01);
         let share = frame([ui[0] / scale, ui[1] / scale], full).h * scale / ui[1];
+        #[cfg(windows)]
         let t = unsafe { GetLocalTime() };
-        let stem = name([t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond]);
+        #[cfg(not(windows))]
+        let (y, mo, d, h, mi) = crate::win::date_now();
+        #[cfg(not(windows))]
+        let t = (y, mo, d, h, mi, 0);
+        let stem = name([t.0, t.1, t.2, t.3, t.4, t.5]);
         // Half the size when the card refuses the full one.
         for size in [full, full.map(|v| v / 2)] {
             let (send, strips) = mpsc::channel();

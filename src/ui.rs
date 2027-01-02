@@ -1,6 +1,7 @@
 //! The interface layer: Direct2D shapes and DirectWrite text over the scene. Drawn and hit-tested in one pass.
 use crate::tex::Image;
 use std::collections::HashMap;
+#[cfg(windows)]
 use windows::{
     Win32::{
 
@@ -13,6 +14,7 @@ use windows::{
     },
     core::*,
 };
+#[cfg(windows)]
 use windows_numerics::*;
 
 pub type Rgba = [f32; 4];
@@ -34,6 +36,7 @@ impl Rect {
     pub fn has(&self, p: [f32; 2]) -> bool {
         p[0] >= self.x && p[1] >= self.y && p[0] < self.x + self.w && p[1] < self.y + self.h
     }
+    #[cfg(windows)]
     fn d2d(&self) -> D2D_RECT_F {
         D2D_RECT_F { left: self.x, top: self.y, right: self.x + self.w, bottom: self.y + self.h }
     }
@@ -178,8 +181,15 @@ pub struct Node {
     pub on: Option<bool>,
     pub at: Rect,
 }
+#[cfg(windows)]
 struct Photo {
     b: ID2D1Bitmap1,
+    size: [f32; 2],
+    used: u64,
+}
+#[cfg(not(windows))]
+struct Photo {
+    i: Image,
     size: [f32; 2],
     used: u64,
 }
@@ -194,14 +204,27 @@ pub struct Ui {
     pub mark: Option<Mark>,
     /// The list being drawn, so a marked label can be scrolled into view.
     listed: Option<(u64, Rect, f32)>,
+    #[cfg(windows)]
     ctx: ID2D1DeviceContext,
+    #[cfg(windows)]
     factory: ID2D1Factory,
+    #[cfg(windows)]
     dw: IDWriteFactory5,
+    #[cfg(windows)]
     brush: ID2D1SolidColorBrush,
+    #[cfg(windows)]
     fonts: (Option<IDWriteFontCollection>, HSTRING, HSTRING),
+    #[cfg(windows)]
     layouts: HashMap<(String, u32, bool, u32, u8), (IDWriteTextLayout, f32, f32)>,
+    #[cfg(windows)]
     icons: HashMap<&'static str, ID2D1PathGeometry>,
+    #[cfg(windows)]
     bitmaps: HashMap<String, Option<ID2D1Bitmap1>>,
+    #[cfg(not(windows))]
+    /// The Linux painter: the same shapes, drawn by Overgrove's own engine.
+    pub paint: crate::linux::Paint,
+    #[cfg(not(windows))]
+    bitmaps: HashMap<String, Option<Image>>,
     ease: HashMap<u64, Ease>,
     photos: HashMap<String, Photo>,
     frame: u64,
@@ -290,11 +313,22 @@ fn icon_path(n: &str) -> (&'static str, bool) {
     }
 }
 
+#[cfg(windows)]
 fn v2(x: f32, y: f32) -> Vector2 {
     Vector2 { X: x, Y: y }
 }
 
 impl Ui {
+    /// The Linux interface: the same shape of everything, drawn by Overgrove's own engine.
+    #[cfg(not(windows))]
+    pub fn with(paint: crate::linux::Paint) -> Ui {
+        Ui {
+            paint, bitmaps: HashMap::new(), ease: HashMap::new(), photos: HashMap::new(), frame: 0, nodes: vec![], asked: vec![], typed: vec![],
+            mark: None, listed: None, theme: DAY, alpha: 1.0, live: true, size: [1280.0, 800.0], dt: 0.0, motion: true, mouse: [-1.0; 2], down: false, click: None, press: None, rpress: None, rdown: false, rclick: None, began: [-1.0; 2], rbegan: [-1.0; 2], wheel: 0.0, keys: vec![], focus: None, keyboard: false,
+            order: vec![], hand: false, beam: false, over: false, tip: None, clip: None, time: 0.0, moving: false,
+        }
+    }
+    #[cfg(windows)]
     pub fn new(dev: &ID3D11Device) -> Result<Ui> {
         unsafe {
             let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
@@ -317,6 +351,23 @@ impl Ui {
     pub fn stand_as(&mut self, s: Stand) {
         (self.ease, self.focus, self.keyboard) = (s.ease, s.focus, s.keyboard);
     }
+    /// The Linux frame: the same bookkeeping, no D2D target to bind.
+    #[cfg(not(windows))]
+    pub fn begin(&mut self, w: f32, h: f32, scale: f32) {
+        self.size = [w, h];
+        self.paint.set_scale(scale);
+        self.order.clear();
+        self.nodes.clear();
+        self.listed = None;
+        self.mark = self.mark.take().filter(|m| m.left > 0.0);
+        self.frame += 1;
+        self.moving = false;
+        (self.hand, self.beam, self.over, self.tip, self.alpha, self.live) = (false, false, false, None, 1.0, true);
+        if self.press.is_some() {
+            self.keyboard = false;
+        }
+    }
+    #[cfg(windows)]
     pub fn begin(&mut self, target: &ID3D11Texture2D, scale: f32) -> Result<()> {
         unsafe {
             let dpi = 96.0 * scale;
@@ -337,6 +388,8 @@ impl Ui {
         }
         Ok(())
     }
+    /// One `end` for both platforms: the shared tail, with D2D's own closing behind cfg.
+    #[cfg(windows)]
     pub fn end(&mut self) -> Result<()> {
         if let Some((at, words)) = self.tip.take() {
             self.alpha = 1.0;
@@ -361,6 +414,7 @@ impl Ui {
             self.focus = None;
         }
         (self.press, self.click, self.wheel) = (None, None, 0.0);
+        #[cfg(windows)]
         if self.layouts.len() > 700 {
             self.layouts.clear();
         }
@@ -375,10 +429,50 @@ impl Ui {
         self.asked.clear();
         self.typed.clear();
         self.name_controls();
+        #[cfg(windows)]
         unsafe {
             self.ctx.EndDraw(None, None)?;
             self.ctx.SetTarget(None);
         }
+        Ok(())
+    }
+    /// The same closing, on Linux, where nothing can fail.
+    #[cfg(not(windows))]
+    pub fn end(&mut self) -> std::result::Result<(), String> {
+        if let Some((at, words)) = self.tip.take() {
+            self.alpha = 1.0;
+            let w = self.measure(&words, 13.0, false) + 20.0;
+            let x = (at.x + at.w / 2.0 - w / 2.0).clamp(8.0, self.size[0] - w - 8.0);
+            let y = if at.y > 46.0 { at.y - 38.0 } else { at.y + at.h + 8.0 };
+            self.fill(r(x, y, w, 30.0), 9.0, self.theme.ink);
+            self.text(&words, x + 10.0, y + 7.0, w, 13.0, false, self.theme.panel);
+        }
+        for k in std::mem::take(&mut self.keys) {
+            match k {
+                Key::Tab(back) if !self.order.is_empty() => {
+                    let n = self.order.len();
+                    let i = self.focus.and_then(|f| self.order.iter().position(|o| *o == f));
+                    self.focus = Some(self.order[match (i, back) { (None, false) => 0, (None, true) => n - 1, (Some(i), false) => (i + 1) % n, (Some(i), true) => (i + n - 1) % n }]);
+                    self.keyboard = true;
+                }
+                _ => {}
+            }
+        }
+        if self.press.is_some() && !self.hand && !self.beam {
+            self.focus = None;
+        }
+        (self.press, self.click, self.wheel) = (None, None, 0.0);
+        // Pictures from the internet stay only while there is room: about 12 MB.
+        // Pictures nobody has looked at for some fifteen seconds go; coming back reads them from the disk again.
+        let now = self.frame;
+        self.photos.retain(|_, p| p.used + 900 > now);
+        while self.photos.values().map(|p| p.size[0] * p.size[1] * 4.0).sum::<f32>() > 12e6 {
+            let Some(k) = self.photos.iter().filter(|p| p.1.used < self.frame).min_by_key(|p| p.1.used).map(|p| p.0.clone()) else { break };
+            self.photos.remove(&k);
+        }
+        self.asked.clear();
+        self.typed.clear();
+        self.name_controls();
         Ok(())
     }
 
@@ -444,12 +538,19 @@ impl Ui {
     }
 
     /* ---------- drawing ---------- */
+    #[cfg(windows)]
     fn paint(&self, c: Rgba) -> &ID2D1SolidColorBrush {
         unsafe { self.brush.SetColor(&D2D1_COLOR_F { r: c[0], g: c[1], b: c[2], a: c[3] * self.alpha }) };
         &self.brush
     }
     pub fn fill(&self, a: Rect, radius: f32, c: Rgba) {
-        unsafe { self.ctx.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: a.d2d(), radiusX: radius, radiusY: radius }, self.paint(c)) }
+        let c = [c[0], c[1], c[2], c[3] * self.alpha];
+        #[cfg(windows)]
+        unsafe {
+            self.ctx.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: a.d2d(), radiusX: radius, radiusY: radius }, self.paint(c))
+        }
+        #[cfg(not(windows))]
+        self.paint.fill(a, radius, c);
     }
     pub fn panel(&mut self, a: Rect, radius: f32) {
         self.fill(a, radius, self.theme.panel);
@@ -458,12 +559,25 @@ impl Ui {
         }
     }
     pub fn line(&self, a: Rect, radius: f32, c: Rgba) {
-        unsafe { self.ctx.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: a.d2d(), radiusX: radius, radiusY: radius }, self.paint(c), 2.0, None) }
+        let c = [c[0], c[1], c[2], c[3] * self.alpha];
+        #[cfg(windows)]
+        unsafe {
+            self.ctx.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: a.d2d(), radiusX: radius, radiusY: radius }, self.paint(c), 2.0, None)
+        }
+        #[cfg(not(windows))]
+        self.paint.line(a, radius, c);
     }
     pub fn segment(&self, a: [f32; 2], b: [f32; 2], width: f32, c: Rgba) {
-        unsafe { self.ctx.DrawLine(Vector2 { X: a[0], Y: a[1] }, Vector2 { X: b[0], Y: b[1] }, self.paint(c), width, None) }
+        let c = [c[0], c[1], c[2], c[3] * self.alpha];
+        #[cfg(windows)]
+        unsafe {
+            self.ctx.DrawLine(Vector2 { X: a[0], Y: a[1] }, Vector2 { X: b[0], Y: b[1] }, self.paint(c), width, None)
+        }
+        #[cfg(not(windows))]
+        self.paint.segment(a, b, width, c);
     }
     pub fn clip_to(&mut self, a: Option<Rect>) {
+        #[cfg(windows)]
         unsafe {
             if self.clip.is_some() {
                 self.ctx.PopAxisAlignedClip();
@@ -472,8 +586,11 @@ impl Ui {
                 self.ctx.PushAxisAlignedClip(&a.d2d(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             }
         }
+        #[cfg(not(windows))]
+        self.paint.clip_to(a);
         self.clip = a;
     }
+    #[cfg(windows)]
     fn layout(&mut self, s: &str, size: f32, bold: bool, w: f32, wrap: u8) -> (IDWriteTextLayout, f32, f32) {
         let key = (s.to_string(), (size * 10.0) as u32, bold, w as u32, wrap);
         if let Some(l) = self.layouts.get(&key) {
@@ -506,16 +623,27 @@ impl Ui {
         }
     }
     pub fn measure(&mut self, s: &str, size: f32, bold: bool) -> f32 {
-        self.layout(s, size, bold, 4000.0, 0).1
+        #[cfg(windows)]
+        return self.layout(s, size, bold, 4000.0, 0).1;
+        #[cfg(not(windows))]
+        return self.paint.measure(s, size, bold);
     }
     /// One line, cut with an ellipsis when it does not fit.
     pub fn text(&mut self, s: &str, x: f32, y: f32, w: f32, size: f32, bold: bool, c: Rgba) {
-        let (l, tw, th) = self.layout(s, size, bold, w, 0);
-        self.read_out(s, r(x, y, tw.min(w), th));
-        if self.mark.as_ref().is_some_and(|m| m.words == s) {
-            self.point_out(r(x, y, tw.min(w), th));
+        #[cfg(windows)]
+        {
+            let (l, tw, th) = self.layout(s, size, bold, w, 0);
+            self.read_out(s, r(x, y, tw.min(w), th));
+            if self.mark.as_ref().is_some_and(|m| m.words == s) {
+                self.point_out(r(x, y, tw.min(w), th));
+            }
+            unsafe { self.ctx.DrawTextLayout(v2(x, y), &l, self.paint(c), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) }
         }
-        unsafe { self.ctx.DrawTextLayout(v2(x, y), &l, self.paint(c), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) }
+        #[cfg(not(windows))]
+        {
+            self.read_out(s, r(x, y, self.paint.measure(s, size, bold).min(w), size * 1.3));
+            self.paint.text(s, x, y, w, size, bold, [c[0], c[1], c[2], c[3] * self.alpha]);
+        }
     }
     /// Whatever the screen reader and Tab found so far is covered by what comes next.
     pub fn cover(&mut self) {
@@ -539,25 +667,52 @@ impl Ui {
     }
     /// Wraps, and returns its height.
     pub fn block(&mut self, s: &str, x: f32, y: f32, w: f32, size: f32, bold: bool, c: Rgba) -> f32 {
-        let (l, tw, h) = self.layout(s, size, bold, w, 1);
-        self.read_out(s, r(x, y, tw.min(w), h));
-        unsafe { self.ctx.DrawTextLayout(v2(x, y), &l, self.paint(c), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) }
-        h
+        #[cfg(windows)]
+        {
+            let (l, tw, h) = self.layout(s, size, bold, w, 1);
+            self.read_out(s, r(x, y, tw.min(w), h));
+            unsafe { self.ctx.DrawTextLayout(v2(x, y), &l, self.paint(c), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) }
+            h
+        }
+        #[cfg(not(windows))]
+        {
+            let h = self.paint.block(s, x, y, w, size, bold, [c[0], c[1], c[2], c[3] * self.alpha]);
+            self.read_out(s, r(x, y, w, h));
+            h
+        }
     }
     pub fn block_height(&mut self, s: &str, w: f32, size: f32, bold: bool) -> f32 {
-        self.layout(s, size, bold, w, 1).2
+        #[cfg(windows)]
+        return self.layout(s, size, bold, w, 1).2;
+        #[cfg(not(windows))]
+        return self.paint.block_height(s, w, size, bold);
     }
     pub fn centred(&mut self, s: &str, a: Rect, size: f32, bold: bool, c: Rgba) {
-        let (w, h) = (self.measure(s, size, bold).min(a.w), self.layout(s, size, bold, a.w, 0).2);
-        self.text(s, a.x + (a.w - w) / 2.0, a.y + (a.h - h) / 2.0, a.w.min(w + 1.0), size, bold, c);
+        #[cfg(windows)]
+        {
+            let (w, h) = (self.measure(s, size, bold).min(a.w), self.layout(s, size, bold, a.w, 0).2);
+            self.text(s, a.x + (a.w - w) / 2.0, a.y + (a.h - h) / 2.0, a.w.min(w + 1.0), size, bold, c);
+        }
+        #[cfg(not(windows))]
+        {
+            let w = self.measure(s, size, bold).min(a.w);
+            self.text(s, a.x + (a.w - w) / 2.0, a.y + (a.h - size * 1.3) / 2.0, a.w.min(w + 1.0), size, bold, c);
+        }
     }
     pub fn icon(&mut self, n: &'static str, x: f32, y: f32, size: f32, c: Rgba) {
-        let (path, filled) = icon_path(n);
-        if !self.icons.contains_key(n) {
-            if let Ok(g) = geometry(&self.factory, path, filled) {
-                self.icons.insert(n, g);
-            }
+        #[cfg(not(windows))]
+        {
+            self.paint.icon(n, x, y, size, [c[0], c[1], c[2], c[3] * self.alpha]);
+            return;
         }
+        #[cfg(windows)]
+        {
+            let (path, filled) = icon_path(n);
+            if !self.icons.contains_key(n) {
+                if let Ok(g) = geometry(&self.factory, path, filled) {
+                    self.icons.insert(n, g);
+                }
+            }
         let k = size / 24.0;
         unsafe {
             self.ctx.SetTransform(&Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: x, M32: y });
@@ -570,13 +725,16 @@ impl Ui {
             }
             self.ctx.SetTransform(&Matrix3x2::identity());
         }
+        }
     }
     pub fn forget_images(&mut self) {
         self.bitmaps.clear();
+        self.photos.retain(|k, _| self.bitmaps.contains_key(k));
     }
     pub fn forget_image(&mut self, key: &str) {
         self.bitmaps.remove(key);
     }
+    #[cfg(windows)]
     fn bitmap(&self, i: &Image) -> Option<ID2D1Bitmap1> {
         let px: Vec<u8> = i.px.chunks_exact(4).flat_map(|p| { let a = p[3] as u32; [(p[0] as u32 * a / 255) as u8, (p[1] as u32 * a / 255) as u8, (p[2] as u32 * a / 255) as u8, p[3]] }).collect();
         let props = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_R8G8B8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, ..Default::default() };
@@ -585,19 +743,18 @@ impl Ui {
     pub fn has_photo(&self, key: &str) -> bool {
         self.photos.contains_key(key)
     }
+    #[cfg(not(windows))]
     pub fn add_photo(&mut self, key: &str, i: &Image) {
-        if let Some(b) = self.bitmap(i) {
-            self.photos.insert(key.into(), Photo { b, size: [i.w as f32, i.h as f32], used: self.frame });
-        }
+        self.photos.insert(key.into(), Photo { i: i.clone(), size: [i.w as f32, i.h as f32], used: self.frame });
     }
     /// Fills the rectangle with a smooth picture, cropped to fit or stretched.
     pub fn photo(&mut self, key: &str, a: Rect, radius: f32, stretch: bool) {
         let frame = self.frame;
         let Some(p) = self.photos.get_mut(key) else { return };
         p.used = frame;
-        let (kx, ky) = (a.w / p.size[0], a.h / p.size[1]);
-        let k = kx.max(ky);
-        let (kx, ky) = if stretch { (kx, ky) } else { (k, k) };
+        #[cfg(not(windows))]
+        self.paint.photo(&p.i, a, radius, stretch);
+        #[cfg(windows)]
         unsafe {
             let props = D2D1_BITMAP_BRUSH_PROPERTIES1 { extendModeX: D2D1_EXTEND_MODE_CLAMP, extendModeY: D2D1_EXTEND_MODE_CLAMP, interpolationMode: if k < 1.0 { D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC } else { D2D1_INTERPOLATION_MODE_LINEAR } };
             let Ok(b) = self.ctx.CreateBitmapBrush(&p.b, Some(&props), None) else { return };
@@ -607,6 +764,11 @@ impl Ui {
         }
     }
     /// Draws part of a picture onto a parallelogram: origin, and the two edges leaving it. Texels stay sharp.
+    /// On Linux this arrives with the scenes tranche; for now the place is left empty.
+    #[cfg(not(windows))]
+    pub fn picture(&mut self, _key: &str, _load: impl FnOnce() -> Option<Image>, _from: Rect, _at: [f32; 2], _across: [f32; 2], _along: [f32; 2], _shade: f32) {
+    }
+    #[cfg(windows)]
     pub fn picture(&mut self, key: &str, load: impl FnOnce() -> Option<Image>, from: Rect, at: [f32; 2], across: [f32; 2], along: [f32; 2], shade: f32) {
         if !self.bitmaps.contains_key(key) {
             let b = load().and_then(|i| self.bitmap(&i));
@@ -791,10 +953,9 @@ impl Ui {
             self.text(hint, x, ty, w, 15.0, false, t.soft);
         } else {
             let outer = self.clip;
-            unsafe { self.ctx.PushAxisAlignedClip(&r(x, a.y, w + 2.0, a.h).d2d(), D2D1_ANTIALIAS_MODE_ALIASED) };
+            self.clip_to(Some(r(x, a.y, w + 2.0, a.h)));
             self.text(&f.text.clone(), x - slide, ty, 4000.0, 15.0, false, t.ink);
-            unsafe { self.ctx.PopAxisAlignedClip() };
-            self.clip = outer;
+            self.clip_to(outer);
         }
         if on && self.time % 1.06 < 0.6 {
             self.fill(r(x + at - slide, a.y + a.h / 2.0 - 10.0, 1.6, 20.0), 0.0, t.ink);
@@ -862,6 +1023,7 @@ impl Ui {
 }
 
 /// Apple's font where the player has it installed. It is never shipped: everyone else gets Inter, which is.
+#[cfg(windows)]
 fn fonts(dw: &IDWriteFactory5) -> Result<(Option<IDWriteFontCollection>, HSTRING, HSTRING)> {
     unsafe {
         let mut system = None;
@@ -886,6 +1048,7 @@ fn fonts(dw: &IDWriteFactory5) -> Result<(Option<IDWriteFontCollection>, HSTRING
 }
 
 /// Absolute M L H V C A Z, with spaces between numbers.
+#[cfg(windows)]
 fn geometry(f: &ID2D1Factory, d: &str, filled: bool) -> Result<ID2D1PathGeometry> {
     unsafe {
         let g = f.CreatePathGeometry()?;

@@ -1,6 +1,7 @@
 //! Overgrove installs itself: one file that puts itself in place, and takes itself away again.
 use crate::{config::VERSION, win};
 use std::{env, fs, path::{Path, PathBuf}, process::Command};
+#[cfg(windows)]
 use windows::{
     Win32::{
         Storage::FileSystem::*,
@@ -14,38 +15,64 @@ use windows::{
 fn aside(name: &str) -> Option<PathBuf> {
     env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
+#[cfg(not(windows))]
+pub fn dir() -> PathBuf {
+    aside("OVERGROVE_INSTALL").unwrap_or_default()
+}
+#[cfg(windows)]
 pub fn dir() -> PathBuf {
     aside("OVERGROVE_INSTALL").unwrap_or_else(|| PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Programs").join("Overgrove"))
-}
-pub fn exe() -> PathBuf {
-    dir().join("Overgrove.exe")
-}
-fn key() -> HSTRING {
-    let test = if aside("OVERGROVE_INSTALL").is_some() { " (test)" } else { "" };
-    HSTRING::from(format!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Overgrove{test}"))
-}
-fn links() -> [PathBuf; 2] {
-    if let Some(d) = aside("OVERGROVE_INSTALL") {
-        return [d.join("links").join("Start menu.lnk"), d.join("links").join("Desktop.lnk")];
-    }
-    [win::known(&FOLDERID_Programs), win::known(&FOLDERID_Desktop)].map(|d| d.unwrap_or_default().join("Overgrove.lnk"))
-}
-fn same(a: &Path, b: &Path) -> bool {
-    fs::canonicalize(a).ok().zip(fs::canonicalize(b).ok()).is_some_and(|(a, b)| a == b)
 }
 /// Opened from Downloads rather than from where it lives, and not asked to run as it is.
 pub fn wanted() -> bool {
     if aside("OVERGROVE_SETUP").is_some() {
         return true;
     }
-    let me = env::current_exe().unwrap_or_default();
-    // Next to a file named "portable", Overgrove runs where it is.
-    aside("OVERGROVE_HOME").is_none() && !same(&me, &exe()) && !me.with_file_name("portable").exists() && !env::args().any(|a| a == "--portable")
+    #[cfg(windows)]
+    {
+        let me = env::current_exe().unwrap_or_default();
+        // Next to a file named "portable", Overgrove runs where it is.
+        aside("OVERGROVE_HOME").is_none() && !same(&me, &exe()) && !me.with_file_name("portable").exists() && !env::args().any(|a| a == "--portable")
+    }
+    #[cfg(not(windows))]
+    false
 }
+#[cfg(not(windows))]
+pub fn installed() -> bool {
+    false
+}
+#[cfg(windows)]
 pub fn installed() -> bool {
     exe().exists()
 }
 
+/// This file is not an install on Linux: an AppImage runs where it is.
+#[cfg(not(windows))]
+pub fn newer_installed() -> bool {
+    false
+}
+#[cfg(not(windows))]
+pub fn open_newer() -> bool {
+    false
+}
+
+pub fn parts(v: &str) -> [u16; 3] {
+    let mut n = v.split(['.', '-']).map(|n| n.parse().unwrap_or(0));
+    std::array::from_fn(|_| n.next().unwrap_or(0))
+}
+
+#[cfg(windows)]
+mod native {
+use super::aside;
+/// The installed Overgrove is newer than this file: an old download must not take its place.
+/// When its version can't be read, installing goes on as usual.
+pub fn newer_installed() -> bool {
+    version_of(&exe()).is_some_and(|v| v > parts(VERSION))
+}
+/// Opens the installed one with what this one was asked.
+pub fn open_newer() -> bool {
+    Command::new(exe()).args(env::args_os().skip(1)).env_remove("OVERGROVE_SETUP").spawn().is_ok()
+}
 /// The version written into a program file, as Windows shows it under Properties.
 fn version_of(file: &Path) -> Option<[u16; 3]> {
     let file = HSTRING::from(file);
@@ -60,19 +87,21 @@ fn version_of(file: &Path) -> Option<[u16; 3]> {
         let v = (found && len as usize >= size_of::<VS_FIXEDFILEINFO>()).then(|| std::ptr::read_unaligned(at as *const VS_FIXEDFILEINFO))?;
         Some([(v.dwFileVersionMS >> 16) as u16, v.dwFileVersionMS as u16, (v.dwFileVersionLS >> 16) as u16])
     }
+}pub fn exe() -> PathBuf {
+    dir().join("Overgrove.exe")
 }
-pub fn parts(v: &str) -> [u16; 3] {
-    let mut n = v.split(['.', '-']).map(|n| n.parse().unwrap_or(0));
-    std::array::from_fn(|_| n.next().unwrap_or(0))
+fn key() -> HSTRING {
+    let test = if aside("OVERGROVE_INSTALL").is_some() { " (test)" } else { "" };
+    HSTRING::from(format!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Overgrove{test}"))
 }
-/// The installed Overgrove is newer than this file: an old download must not take its place.
-/// When its version can't be read, installing goes on as usual.
-pub fn newer_installed() -> bool {
-    version_of(&exe()).is_some_and(|v| v > parts(VERSION))
+fn links() -> [PathBuf; 2] {
+    if let Some(d) = aside("OVERGROVE_INSTALL") {
+        return [d.join("links").join("Start menu.lnk"), d.join("links").join("Desktop.lnk")];
+    }
+    [win::known(&FOLDERID_Programs), win::known(&FOLDERID_Desktop)].map(|d| d.unwrap_or_default().join("Overgrove.lnk"))
 }
-/// Opens the installed one with what this one was asked.
-pub fn open_newer() -> bool {
-    Command::new(exe()).args(env::args_os().skip(1)).env_remove("OVERGROVE_SETUP").spawn().is_ok()
+fn same(a: &Path, b: &Path) -> bool {
+    fs::canonicalize(a).ok().zip(fs::canonicalize(b).ok()).is_some_and(|(a, b)| a == b)
 }
 
 pub fn install(start_menu: bool, desktop: bool) -> std::result::Result<(), String> {
@@ -177,8 +206,15 @@ mod tests {
     }
     #[test]
     fn a_version_is_read_from_a_program_file_or_not_at_all() {
-        let system = PathBuf::from(env::var_os("SystemRoot").unwrap()).join("System32").join("kernel32.dll");
-        assert!(version_of(&system).is_some_and(|v| v[0] >= 6));
-        assert!(version_of(Path::new("Cargo.toml")).is_none() && version_of(Path::new("no such file")).is_none());
+        #[cfg(windows)]
+        {
+            let system = PathBuf::from(env::var_os("SystemRoot").unwrap()).join("System32").join("kernel32.dll");
+            assert!(version_of(&system).is_some_and(|v| v[0] >= 6));
+            assert!(version_of(Path::new("Cargo.toml")).is_none() && version_of(Path::new("no such file")).is_none());
+        }
     }
 }
+
+}
+#[cfg(windows)]
+pub use native::*;

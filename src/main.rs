@@ -7,12 +7,9 @@ mod linux;
 mod gl;
 #[cfg(windows)]
 mod access;
-#[cfg(windows)]
 mod app;
-#[cfg(windows)]
 mod chrome;
 mod config;
-#[cfg(windows)]
 mod desktop;
 mod life;
 #[cfg(windows)]
@@ -29,18 +26,14 @@ mod report;
 mod rest;
 mod saves;
 mod schematic;
-#[cfg(windows)]
 mod setup;
 mod scene;
 mod tex;
 mod trash;
 mod trophies;
 mod when;
-#[cfg(windows)]
 mod ui;
-#[cfg(windows)]
 mod update;
-#[cfg(windows)]
 mod win;
 mod world;
 
@@ -704,6 +697,7 @@ fn shot(g: &Gfx, t: &ID3D11Texture2D, path: &str) -> Result<()> {
 /// The interface opens on Linux with its own software engine; the pages arrive on top of it.
 #[cfg(not(windows))]
 fn main() {
+    let _ = overgrove_core::BACKUP_PICTURE.set(app::backup_picture);
     if let Err(e) = linux::run() {
         eprintln!("Overgrove could not open its window: {e}");
         std::process::exit(1);

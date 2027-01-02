@@ -1,5 +1,6 @@
 //! Overgrove outside its window: the taskbar list, shortcuts, the tray, and what they ask for.
 use std::{path::Path, sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed}};
+#[cfg(windows)]
 use windows::{
     Win32::{
         Foundation::*,
@@ -30,6 +31,10 @@ impl Ask {
         }
     }
 }
+
+// Everything else speaks to Windows itself; Linux answers with its own quiet no-ops.
+#[cfg(windows)]
+mod native {
 
 const ASKED: usize = 0x4F47;
 /// Shows the Overgrove that is already open, and passes on what this start was for.
@@ -240,3 +245,39 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+}
+#[cfg(windows)]
+pub use native::*;
+#[cfg(not(windows))]
+pub fn progress(_h: isize, _percent: u32, _state: u8) {}
+#[cfg(not(windows))]
+pub fn shortcut(_at: &Path, _to: &Path, _args: &str) -> Result<(), String> {
+    Err("shortcuts arrive with the desktop tranche".into())
+}
+#[cfg(not(windows))]
+pub fn on_desktop(_name: &str, _ask: &Ask) -> std::result::Result<(), String> {
+    Err("shortcuts arrive with the desktop tranche".into())
+}
+#[cfg(not(windows))]
+pub fn taskbar(_items: &[(String, Ask)]) -> Result<(), String> {
+    Err("the launcher's list arrives with the desktop tranche".into())
+}
+#[cfg(not(windows))]
+pub fn hold_shutdown(_h: isize) {}
+#[cfg(not(windows))]
+pub fn away() -> bool {
+    false
+}
+#[cfg(not(windows))]
+pub fn hide(_h: isize) {}
+#[cfg(not(windows))]
+pub fn show(_h: isize) {}
+#[cfg(not(windows))]
+pub fn tray(_h: isize, _m: u32, _l: isize) -> bool {
+    false
+}
+#[cfg(not(windows))]
+pub fn tidy(_h: isize) {}
+#[cfg(not(windows))]
+pub fn hand_over(_to: isize, _ask: Option<Ask>) {}

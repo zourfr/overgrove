@@ -1,5 +1,9 @@
 //! The window without Windows' title bar. Windows still moves, snaps, resizes and closes it: it is only told which part of ours is which.
+//! Linux windows carry the desktop's own title bar, so the answer here is simply "off".
+#![allow(dead_code)]
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+#[cfg(windows)]
 use windows::Win32::{
     Foundation::*,
     Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, MonitorFromWindow, ScreenToClient},
@@ -12,10 +16,19 @@ use windows::Win32::{
 };
 
 /// The top row, which moves the window wherever nothing else is.
+#[cfg(not(windows))]
+pub const ROW: f32 = 0.0;
+#[cfg(windows)]
 pub const ROW: f32 = 64.0;
 /// One of the three buttons in the corner.
+#[cfg(windows)]
 pub const BUTTON: [f32; 2] = [46.0, 36.0];
+#[cfg(windows)]
 pub const BUTTONS: [(u32, &str); 3] = [(HTMINBUTTON, "Minimize"), (HTMAXBUTTON, "Maximize"), (HTCLOSE, "Close")];
+#[cfg(not(windows))]
+pub const BUTTON: [f32; 2] = [0.0, 0.0];
+#[cfg(not(windows))]
+pub const BUTTONS: [(u32, &str); 3] = [(0, "Minimize"), (1, "Maximize"), (2, "Close")];
 
 static ON: AtomicBool = AtomicBool::new(false);
 /// The pointer is on a control in the last picture.
@@ -23,6 +36,9 @@ static OVER: AtomicBool = AtomicBool::new(false);
 static SCALE: AtomicU32 = AtomicU32::new(0);
 /// The button that the mouse went down on.
 static DOWN: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(windows)]
+mod native {
 
 pub fn on() -> bool {
     ON.load(Relaxed)
@@ -228,3 +244,35 @@ mod tests {
         }
     }
 }
+
+}
+#[cfg(windows)]
+pub use native::*;
+#[cfg(not(windows))]
+pub fn on() -> bool {
+    false
+}
+#[cfg(not(windows))]
+pub fn set(_h: isize, _on: bool) {}
+#[cfg(not(windows))]
+pub fn tell(_scale: f32, _over: bool) {}
+#[cfg(not(windows))]
+pub fn zoomed(_h: isize) -> bool {
+    false
+}
+#[cfg(not(windows))]
+pub fn pointed(_h: isize) -> (u32, bool) {
+    (0, false)
+}
+#[cfg(not(windows))]
+pub fn press(_h: isize, _button: u32) {}
+#[cfg(not(windows))]
+pub fn answer(_h: isize, _m: u32, _w: usize, _l: isize) -> Option<isize> {
+    None
+}
+#[cfg(not(windows))]
+pub fn place(_h: isize) -> Option<([i32; 4], bool)> {
+    None
+}
+#[cfg(not(windows))]
+pub fn put_back(_h: isize, _at: [i32; 4]) {}

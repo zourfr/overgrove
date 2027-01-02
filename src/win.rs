@@ -1,5 +1,7 @@
 //! Small Windows helpers.
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
+mod win32 {
 use windows::{
     Win32::{
         Foundation::*,
@@ -225,4 +227,154 @@ pub fn recycle(p: &Path) -> std::result::Result<(), String> {
     let flags = FOF_ALLOWUNDO.0 | FOF_NOCONFIRMATION.0 | FOF_SILENT.0 | FOF_NOERRORUI.0 | FOF_WANTNUKEWARNING.0;
     let mut op = SHFILEOPSTRUCTW { wFunc: FO_DELETE, pFrom: PCWSTR(from.as_ptr()), fFlags: flags as u16, ..Default::default() };
     if unsafe { SHFileOperationW(&mut op) } == 0 && !p.exists() { Ok(()) } else { Err("It couldn't be moved to the recycle bin.".into()) }
+}
+}
+#[cfg(windows)]
+pub use win32::*;
+
+/* ---------- Linux: the same answers, from the system Overgrove runs on ---------- */
+#[cfg(not(windows))]
+pub fn pick(_owner: isize, _title: &str, _filter: &str) -> Option<PathBuf> {
+    None // the dialog tranche brings these; the settings page shows its paths meanwhile
+}
+
+#[cfg(not(windows))]
+pub fn save_as(_owner: isize, _title: &str, _filter: &str, _name: &str) -> Option<PathBuf> {
+    None
+}
+
+#[cfg(not(windows))]
+pub fn copy(s: &str) -> bool {
+    arboard::Clipboard::new().and_then(|mut c| c.set_text(s.to_string())).is_ok()
+}
+
+#[cfg(not(windows))]
+pub fn copy_image(_path: &Path) -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+pub fn downloads() -> Option<PathBuf> {
+    std::env::var_os("XDG_DOWNLOAD_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).filter(|p| p.is_dir()).or_else(|| {
+        let home = std::env::var_os("HOME")?;
+        let p = PathBuf::from(home).join("Downloads");
+        p.is_dir().then_some(p)
+    })
+}
+
+#[cfg(not(windows))]
+pub fn browse(url: &str) {
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
+#[cfg(not(windows))]
+pub fn recycle(p: &Path) -> std::result::Result<(), String> {
+    std::fs::remove_dir_all(p).map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+pub fn local(t: std::time::SystemTime) -> [u16; 5] {
+    let s = t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+    let (y, mo, d, h, mi) = civil(s);
+    [y, mo, d, h, mi]
+}
+
+/// Year, month, day, hour and minute of a moment on this system's clock.
+#[cfg(not(windows))]
+pub fn date_now() -> (u16, u16, u16, u16, u16) {
+    civil(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() + zone())
+}
+
+/// Days and seconds into a date, the civil way round (the leap rule folds in one formula).
+#[cfg(not(windows))]
+fn civil(s: u64) -> (u16, u16, u16, u16, u16) {
+    let days = (s / 86400) as i64;
+    let secs = s % 86400;
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let d = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * d + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    ((y as u16).min(9999), m as u16, (d + 1) as u16, (secs / 3600) as u16, ((secs % 3600) / 60) as u16)
+}
+
+/// Seconds east of UTC, by asking the C library what the local clock says.
+#[cfg(not(windows))]
+fn zone() -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+    let (h, mi) = clock();
+    let local_mid = (now / 86400) * 86400 + (h as u64) * 3600 + (mi as u64) * 60;
+    let q = ((local_mid as i64 - now as i64 + 450) / 900).clamp(-48, 56);
+    (q * 900) as u64
+}
+
+#[cfg(not(windows))]
+pub fn footprint() -> f32 {
+    0.0
+}
+
+#[cfg(not(windows))]
+pub fn trim() {}
+
+#[cfg(not(windows))]
+pub fn clipboard() -> String {
+    arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default()
+}
+
+#[cfg(not(windows))]
+pub fn open(p: &Path) {
+    let _ = std::process::Command::new("xdg-open").arg(p).spawn();
+}
+
+#[cfg(not(windows))]
+pub fn memory() -> u32 {
+    std::fs::read_to_string("/proc/meminfo").ok().and_then(|s| s.lines().find(|l| l.starts_with("MemTotal:")).and_then(|l| l.split_whitespace().nth(1).and_then(|k| k.parse::<u64>().ok()))).map_or(8192, |k| (k / 1024).min(1 << 16) as u32)
+}
+
+#[cfg(not(windows))]
+pub fn hour() -> f32 {
+    let (h, m) = clock();
+    h as f32 + m as f32 / 60.0
+}
+
+/// How many seconds the player's clock is ahead of UTC.
+#[cfg(not(windows))]
+pub fn offset() -> i64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let (h, m) = clock();
+    let local = (now / 86400) * 86400 + (h as i64) * 3600 + (m as i64) * 60;
+    let q = ((local - now + 450) / 900).clamp(-48, 56);
+    q * 900
+}
+
+/// Month, day and hour on the player's clock.
+#[cfg(not(windows))]
+pub fn date() -> (u16, u16, u16) {
+    let (y, mo, d, h, _) = civil(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() + zone());
+    let _ = y;
+    (mo, d, h)
+}
+
+/// Hands idle memory back, the way the allocator on this system allows.
+#[cfg(not(windows))]
+pub fn tidy() {
+    unsafe { libc::malloc_trim(0) };
+}
+
+#[cfg(not(windows))]
+pub fn on_battery() -> bool {
+    std::fs::read_dir("/sys/class/power_supply").ok().map(|d| d.filter_map(|e| e.ok()).any(|e| std::fs::read_to_string(e.path().join("status")).map(|s| s.trim() == "Discharging").unwrap_or(false))).unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+fn clock() -> (i32, i32) {
+    use libc::{localtime_r, time, tm};
+    let mut t: tm = unsafe { std::mem::zeroed() };
+    let now = unsafe { time(std::ptr::null_mut()) };
+    unsafe { localtime_r(&now, &mut t) };
+    (t.tm_hour, t.tm_min)
 }

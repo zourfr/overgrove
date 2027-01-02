@@ -1,5 +1,14 @@
 //! The pages, and what the buttons do.
-use crate::{chrome, desktop, gfx::Gfx, life::Fall, modrinth::{Item, Place}, party, scene::*, setup, tex, ui::*, win};
+use crate::{chrome, desktop, life::Fall, modrinth::{Item, Place}, party, scene::*, setup, tex, ui::*, win};
+#[cfg(windows)]
+use crate::gfx::Gfx;
+#[cfg(not(windows))]
+use crate::linux::Gfx;
+// The window's handle: a real one on Windows, a bare number where Linux needs one.
+#[cfg(windows)]
+pub type Hwnd = HWND;
+#[cfg(not(windows))]
+pub type Hwnd = isize;
 use overgrove_core::*;
 use std::{
     collections::HashMap,
@@ -7,6 +16,7 @@ use std::{
     sync::mpsc,
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
+#[cfg(windows)]
 use windows::Win32::Foundation::HWND;
 
 mod bedrock;
@@ -73,7 +83,7 @@ enum Watch {
     Job(std::sync::Arc<jobs::JobState>),
 }
 #[derive(Clone, PartialEq)]
-enum Sheet {
+pub enum Sheet {
     New,
     Settings,
     Accounts,
@@ -136,7 +146,7 @@ pub struct App {
     /// Where the picture of the recap should go.
     pub card_to: Option<PathBuf>,
     pub quit: bool,
-    hwnd: HWND,
+    hwnd: Hwnd,
     tex_dir: PathBuf,
     tx: mpsc::Sender<News>,
     rx: mpsc::Receiver<News>,
@@ -281,7 +291,7 @@ fn a_range_of_versions_is_no_warning() {
 }
 
 impl App {
-    pub fn new(hwnd: HWND, mut store: Store, dev_tex: Option<PathBuf>) -> App {
+    pub fn new(hwnd: Hwnd, mut store: Store, dev_tex: Option<PathBuf>) -> App {
         store.instances.sort_by_key(|i| std::cmp::Reverse(i.last_played));
         if !store.instances.iter().any(|i| i.id == store.settings.selected) {
             store.settings.selected = store.instances.first().map_or(String::new(), |i| i.id.clone());
@@ -806,6 +816,7 @@ impl App {
                         match self.store.settings.after_launch.as_str() {
                             "minimize" if !self.minimized_for_launch => {
                                 self.minimized_for_launch = true;
+                                #[cfg(windows)]
                                 unsafe {
                                     let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(self.hwnd, windows::Win32::UI::WindowsAndMessaging::SW_MINIMIZE);
                                 }
@@ -1060,7 +1071,7 @@ impl App {
             }
         }
     }
-    fn open(&mut self, s: Sheet) {
+    pub fn open(&mut self, s: Sheet) {
         match &s {
             Sheet::Player => self.name.set(""),
             Sheet::Import => self.look_for_profiles(),
@@ -1307,7 +1318,10 @@ impl App {
         let [bw, bh] = chrome::BUTTON;
         (u.alpha, u.live) = (1.0, true);
         u.panel(r(w - 3.0 * bw, -16.0, 3.0 * bw + 16.0, bh + 16.0), 14.0);
+        #[cfg(windows)]
         let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() } == self.hwnd;
+        #[cfg(not(windows))]
+        let front = true;
         let (at, held) = if self.window_button != 0 { (self.window_button, false) } else { chrome::pointed(self.hwnd) };
         for (i, (part, name)) in chrome::BUTTONS.into_iter().enumerate() {
             let b = r(w - (3 - i) as f32 * bw, 0.0, bw, bh);

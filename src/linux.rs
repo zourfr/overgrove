@@ -14,24 +14,8 @@ use crate::scene::Scene;
 
 pub type Rgba = [f32; 4];
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Key {
-    Tab(bool),
-    Second,
-    Enter,
-    Escape,
-    Left,
-    Right,
-    Home,
-    End,
-    Back,
-    Delete,
-    Paste,
-    Find,
-    Up,
-    Down,
-    Char(char),
-}
+// The same keys the interface speaks, wherever it is drawn.
+use crate::ui::{r, Key, Rect};
 
 #[derive(Default)]
 pub struct Input {
@@ -94,22 +78,6 @@ impl Engine {
 
 /* ---------- the drawing words Direct2D answers on Windows ---------- */
 
-/// A rectangle, in points from the window's top left.
-#[derive(Clone, Copy, Debug)]
-pub struct Rect {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-}
-pub fn r(x: f32, y: f32, w: f32, h: f32) -> Rect {
-    Rect { x, y, w, h }
-}
-impl Rect {
-    fn has(&self, p: [f32; 2]) -> bool {
-        self.x <= p[0] && p[0] < self.x + self.w && self.y <= p[1] && p[1] < self.y + self.h
-    }
-}
 
 pub struct Paint {
     engine: Engine,
@@ -331,6 +299,14 @@ impl Paint {
         }
     }
     /// Wrapped text, and its height.
+    pub fn block_height(&mut self, s: &str, w: f32, size: f32, bold: bool) -> f32 {
+        let mut tall = 0.0;
+        for part in s.split('\n') {
+            let (_, h) = self.layout(part, size, bold, w, 1);
+            tall += h;
+        }
+        tall.max(size * 1.32)
+    }
     pub fn block(&mut self, s: &str, x: f32, y: f32, w: f32, size: f32, bold: bool, c: Rgba) -> f32 {
         let h = self.layout(s, size, bold, w, 1).1;
         let line = size * 1.32;
@@ -431,26 +407,23 @@ impl Paint {
 
 /* ---------- pictures, read from bytes ---------- */
 
-pub struct Image {
-    pub w: u32,
-    pub h: u32,
-    pub px: Vec<u8>,
-}
-impl Image {
-    pub fn from_png(data: &[u8]) -> Option<Image> {
-        let mut d = png::Decoder::new(std::io::Cursor::new(data));
-        d.set_transformations(png::Transformations::normalize_to_color8());
-        d.set_limits(png::Limits { bytes: 32 << 20 });
-        let mut r = d.read_info().ok()?;
-        let mut buf = vec![0; r.output_buffer_size()?];
-        let i = r.next_frame(&mut buf).ok()?;
-        let px = match i.color_type {
-            png::ColorType::Rgba => buf[..i.buffer_size()].to_vec(),
-            png::ColorType::Rgb => buf[..i.buffer_size()].chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
-            _ => return None,
-        };
-        Some(Image { w: i.width, h: i.height, px })
-    }
+// One picture type for the whole interface: the tex module's RGBA image.
+pub use crate::tex::Image;
+
+/// A PNG from the bytes, as RGBA pixels.
+pub fn from_png(data: &[u8]) -> Option<Image> {
+    let mut d = png::Decoder::new(std::io::Cursor::new(data));
+    d.set_transformations(png::Transformations::normalize_to_color8());
+    d.set_limits(png::Limits { bytes: 32 << 20 });
+    let mut r = d.read_info().ok()?;
+    let mut buf = vec![0; r.output_buffer_size()?];
+    let i = r.next_frame(&mut buf).ok()?;
+    let px = match i.color_type {
+        png::ColorType::Rgba => buf[..i.buffer_size()].to_vec(),
+        png::ColorType::Rgb => buf[..i.buffer_size()].chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        _ => return None,
+    };
+    Some(Image { w: i.width, h: i.height, px })
 }
 
 /* ---------- icons: absolute paths, flattened into segments ---------- */
@@ -617,17 +590,20 @@ struct Script {
     steps: std::collections::VecDeque<String>,
     until: Instant,
     done: bool,
+    /// Where the script's finger rests, and whether it is on its way down or up.
+    at: [f32; 2],
+    finger: Option<bool>,
 }
 impl Script {
     fn load() -> Script {
         let s = std::env::var("OVERGROVE_SCRIPT").unwrap_or_default();
         let steps: std::collections::VecDeque<String> = s.split(';').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-        Script { steps, until: Instant::now(), done: false }
+        Script { steps, until: Instant::now(), done: false, at: [-1.0; 2], finger: None }
     }
     fn on(&self) -> bool {
         std::env::var_os("OVERGROVE_SCRIPT").is_some()
     }
-    fn step(&mut self, paint: &mut Paint) {
+    fn step(&mut self, app: &mut crate::app::App, paint: &mut Paint) {
         if Instant::now() < self.until {
             return;
         }
@@ -638,6 +614,19 @@ impl Script {
                 let (w, h) = paint.engine().size();
                 shot(paint.engine(), (w, h), p)
             }
+            ("tap", xy) => {
+                let mut it = xy.split_whitespace().map(|v| v.parse::<f32>().unwrap_or(-1.0));
+                let (x, y) = (it.next().unwrap_or(-1.0), it.next().unwrap_or(-1.0));
+                self.at = [x, y];
+                self.finger = Some(true);
+            }
+            ("open", name) => match name {
+                "settings" => app.open(crate::app::Sheet::Settings),
+                "versions" => app.open(crate::app::Sheet::Versions),
+                "new" => app.open(crate::app::Sheet::New),
+                "accounts" => app.open(crate::app::Sheet::Accounts),
+                _ => {}
+            },
             ("quit", _) => self.done = true,
             _ => {}
         }
@@ -671,10 +660,13 @@ struct Overgrove {
     window: Option<Arc<winit::window::Window>>,
     present: Option<softbuffer::Surface<Arc<winit::window::Window>, Arc<winit::window::Window>>>,
     blit: (u32, u32),
-    paint: Option<Paint>,
-    scene: Scene,
+    /// The interface, the launcher behind it, and the parts the pages ask the island renderer for.
+    ui: Option<crate::ui::Ui>,
+    app: Option<crate::app::App>,
+    gfx: Gfx,
     isle: Option<gl::Isle>,
     last: Instant,
+    seen: f32,
     input: Input,
     script: Script,
     began: Instant,
@@ -699,9 +691,10 @@ impl winit::application::ApplicationHandler for Overgrove {
         engine.resize(w, h);
         let mut paint = Paint::new(engine);
         paint.set_scale(window.scale_factor() as f32);
-        self.paint = Some(paint);
-        self.size = [w as f32 / window.scale_factor() as f32, h as f32 / window.scale_factor() as f32];
+        self.size = [w as f32, h as f32];
         self.window = Some(window.clone());
+        self.ui = Some(crate::ui::Ui::with(paint));
+        self.app = Some(crate::app::App::new(0, overgrove_core::Store::open(), None));
         // The window's own picture frame, which the engine's pixmap is copied into each frame.
         let context = softbuffer::Context::new(window.clone()).expect("the window's display opened");
         let mut surface = softbuffer::Surface::new(&context, window.clone()).expect("the window's picture attached");
@@ -719,23 +712,19 @@ impl winit::application::ApplicationHandler for Overgrove {
         if w.id() != id {
             return;
         }
-        let s = w.scale_factor() as f32;
         use winit::event::{ElementState, WindowEvent as E};
         match event {
             E::Resized(sz) => {
-                if let Some(p) = &mut self.paint {
-                    p.engine().resize(sz.width.max(1), sz.height.max(1));
-                }
                 if let Some(sf) = &mut self.present {
                     let _ = sf.resize(NonZeroU32::new(sz.width.max(1)).unwrap(), NonZeroU32::new(sz.height.max(1)).unwrap());
                     self.blit = (sz.width.max(1), sz.height.max(1));
                 }
-                self.size = [sz.width.max(1) as f32 / s, sz.height.max(1) as f32 / s];
+                self.size = [sz.width.max(1) as f32, sz.height.max(1) as f32];
                 self.input.resized = true;
             }
             E::CloseRequested => self.input.closed = true,
             E::CursorMoved { position, .. } => {
-                self.mouse = [position.x as f32 / s, position.y as f32 / s];
+                self.mouse = [position.x as f32, position.y as f32];
                 self.input.moved = true;
             }
             E::CursorLeft { .. } => self.mouse = [-1.0; 2],
@@ -817,54 +806,88 @@ impl winit::application::ApplicationHandler for Overgrove {
 
 impl Overgrove {
     fn draw(&mut self) {
-        let Some(p) = &mut self.paint else { return };
+        let now = Instant::now();
+        let time = self.began.elapsed().as_secs_f32();
+        let dt = (time - self.seen).clamp(0.0, 0.1);
+        self.seen = time;
+        self.last = now;
+        let Some(u) = &mut self.ui else { return };
         let [w, h] = self.size;
-        let s = p.scale;
-        p.engine().resize((w * s).max(1.0) as u32, (h * s).max(1.0) as u32);
-        let (pw, ph) = p.engine().size();
-        // The day sky, the backdrop the island hangs in, and one panel saying where things stand.
-        let top = [0.46, 0.67, 0.98];
-        let low = [0.80, 0.89, 0.99];
-        if let Engine::Software { px, .. } = p.engine() {
-            for y in 0..ph {
-                let k = y as f32 / ph.max(1) as f32;
-                let c = [top[0] + (low[0] - top[0]) * k, top[1] + (low[1] - top[1]) * k, top[2] + (low[2] - top[2]) * k];
-                for x in 0..pw {
-                    let at = ((y * pw + x) * 4) as usize;
-                    px[at] = (c[0] * 255.0) as u8;
-                    px[at + 1] = (c[1] * 255.0) as u8;
-                    px[at + 2] = (c[2] * 255.0) as u8;
-                    px[at + 3] = 255;
-                }
-            }
-        }
-        let a = r(28.0, 28.0, pw as f32 / s - 56.0, ph as f32 / s - 56.0);
-        p.fill(a, 18.0, [0.106, 0.133, 0.212, 0.94]);
-        p.text("Overgrove", a.x + 32.0, a.y + 30.0, a.w - 64.0, 30.0, true, [1.0, 1.0, 1.0, 1.0]);
-        let words = "The interface is coming to Linux. This window is its engine's new home: the picture is drawn by Overgrove's own software engine, and the pages arrive next.";
-        let _ = p.block(words, a.x + 32.0, a.y + 88.0, a.w - 64.0, 15.0, false, [0.75, 0.78, 0.85, 1.0]);
-        // The island, rendered for real by the GL engine, framed in the panel.
+        let dpi = u.paint.scale;
+        // Bigger only as far as every page still has the room it was drawn for, as on Windows.
+        let room = (w / dpi / 920.0).min(h / dpi / 640.0).max(1.0);
+        let scale = match &self.app {
+            Some(app) => dpi * app.text_size().min(room),
+            None => dpi,
+        };
+        u.paint.set_scale(scale);
+        let pw = (w.max(1.0) as u32).min(8192);
+        let ph = (h.max(1.0) as u32).min(8192);
+        u.paint.engine().resize(pw, ph);
+        let (ew, eh) = u.paint.engine().size();
+        let (pw, ph) = (ew.max(1), eh.max(1));
+        // The island, rendered for real by the GL engine, behind the pages: the scenes tranche
+        // will give it the panel the home page keeps for it.
         if let Some(isle) = &mut self.isle {
-            let now = Instant::now();
-            let dt = (now - self.last).as_secs_f32().min(0.1);
-            self.last = now;
             self.scene.step(dt);
-            let area = r(a.x + 32.0, a.y + 150.0, a.w - 64.0, a.h - 300.0);
-            if area.w > 40.0 && area.h > 40.0 {
-                let (iw, ih) = ((area.w * s) as u32, (area.h * s) as u32);
-                if let Some(img) = isle.render(&self.scene, [iw, ih]) {
-                    p.photo(&Image { w: img.w, h: img.h, px: img.px }, area, 12.0, true);
-                }
+            if let Some(img) = isle.render(&self.scene, [pw.max(8), ph.max(8)]) {
+                u.paint.photo(&Image { w: img.w, h: img.h, px: img.px }, r(0.0, 0.0, w / scale, h / scale), 0.0, true);
             }
         }
-        let y = a.y + a.h - 74.0;
-        p.fill(r(a.x + 32.0, y, a.w - 64.0, 4.0), 2.0, [1.0, 1.0, 1.0, 0.18]);
-        let k = ((self.began.elapsed().as_secs_f32() / 6.0) % 1.0).min(1.0);
-        p.fill(r(a.x + 32.0, y, (a.w - 64.0) * k, 4.0), 2.0, [0.118, 0.478, 0.243, 1.0]);
-        p.icon("play", a.x + a.w - 60.0, a.y + 30.0, 24.0, [1.0, 1.0, 1.0, 1.0]);
-        p.text("overgrove-linux", a.x + 32.0, y + 14.0, a.w - 64.0, 13.0, false, [0.55, 0.58, 0.65, 1.0]);
-        let _ = (self.mouse, self.press_at, self.drew);
-        self.script.step(p);
+        let script_on = self.script.on();
+        // The window's answers, in the interface's own units, as the Windows pump wires them.
+        {
+            let app = self.app.as_mut().unwrap();
+            let script_at = self.script.at;
+            u.size = [w / scale, h / scale];
+            u.mouse = if script_on { script_at } else { self.mouse.map(|v| v / scale) };
+            u.dt = dt;
+            u.time = time;
+            u.press = self.input.press.take().map(|p| p.map(|v| v / scale));
+            if let Some(p) = u.press {
+                u.began = p;
+            }
+            u.click = std::mem::take(&mut self.input.release).then_some(u.began);
+            u.down = self.input.down;
+            u.rpress = self.input.rpress.take().map(|p| p.map(|v| v / scale));
+            if let Some(p) = u.rpress {
+                u.rbegan = p;
+            }
+            u.rclick = std::mem::take(&mut self.input.rrelease).then_some(u.rbegan);
+            u.rdown = self.input.rdown;
+            u.wheel = std::mem::take(&mut self.input.wheel);
+            u.keys = std::mem::take(&mut self.input.keys);
+            self.input.moved = false;
+            app.scene.size = [w, h];
+            if !script_on {
+                app.scene.pointer = [(u.mouse[0] / u.size[0] * 2.0 - 1.0).clamp(-1.0, 1.0), (u.mouse[1] / u.size[1] * 2.0 - 1.0).clamp(-1.0, 1.0)];
+            }
+            app.tick();
+        }
+        if script_on {
+            match std::mem::take(&mut self.script.finger) {
+                Some(true) => {
+                    u.press = Some(u.mouse);
+                    u.began = u.mouse;
+                }
+                Some(false) => u.click = Some(u.began),
+                None => {}
+            }
+            u.down = u.press.is_some();
+        }
+        u.begin(w / scale, h / scale, scale);
+        if let Some(app) = self.app.as_mut() {
+            app.draw(u, &mut self.gfx);
+        }
+        u.end().ok();
+        let _ = (self.press_at, self.drew);
+        {
+            let (u, app) = match (self.ui.as_mut(), self.app.as_mut()) {
+                (Some(u), Some(app)) => (u, app),
+                _ => return,
+            };
+            self.script.step(app, &mut u.paint);
+        }
         // The engine's picture goes on the window: one number a texel, red first, as the window wants.
         if self.blit != (pw, ph) {
             if let Some(sf) = &mut self.present {
@@ -874,7 +897,7 @@ impl Overgrove {
         }
         if let Some(sf) = self.present.as_mut() {
             if let Ok(mut buf) = sf.buffer_mut() {
-                if let Engine::Software { px, .. } = p.engine() {
+                if let Engine::Software { px, .. } = self.ui.as_mut().unwrap().paint.engine() {
                     for (at, q) in px.chunks_exact(4).enumerate() {
                         if at < buf.len() {
                             buf[at] = ((q[0] as u32) << 16) | ((q[1] as u32) << 8) | q[2] as u32;
@@ -894,6 +917,44 @@ impl Overgrove {
 // The picture the engine draws is the picture the window shows; the island's own GL
 // renderer will take over this blit when it lands.
 
+/// The parts of the island renderer the pages ask for, answered from what has been drawn.
+/// The GL engine's own island comes back in the scenes tranche; the shape here is the same.
+pub struct Gfx {
+    pub drawn: HashMap<String, crate::tex::Image>,
+}
+
+impl Gfx {
+    pub fn put_image(&mut self, name: &str, i: &crate::tex::Image) {
+        self.drawn.insert(name.into(), i.clone());
+    }
+    pub fn image(&self, name: &str) -> Option<crate::tex::Image> {
+        self.drawn.get(name).cloned()
+    }
+    pub fn has_drawn(&self, name: &str) -> bool {
+        self.drawn.contains_key(name)
+    }
+    pub fn forget(&mut self, name: &str) {
+        self.drawn.remove(name);
+    }
+    pub fn forget_image(&mut self, name: &str) {
+        self.drawn.remove(name);
+    }
+    /// The island remembers its edits, and answers them next time the renderer draws it.
+    pub fn set_custom_island(&mut self, _key: &str, _biome: &str, _edits: &[crate::world::IslandEdit], _replace: bool, _spawn: Option<[i32; 3]>) -> std::result::Result<(), String> {
+        Ok(())
+    }
+    /// The photo studio's strips come with the scenes tranche; until then it says so.
+    pub fn photo(&mut self, _s: &mut Scene, _skin: &str, _cape: Option<&str>, _size: [u32; 2], _share: f32, _rows: impl FnMut(Vec<u8>)) -> std::result::Result<(), String> {
+        Err("the island's renderer is not behind this page yet".into())
+    }
+    pub fn tops(&self, _biome: &str) -> Vec<i8> {
+        Vec::new()
+    }
+    pub fn trophy_spots(&self, _biome: &str) -> &[(usize, [i32; 3])] {
+        &[]
+    }
+}
+
 /// The loop that runs until Overgrove is done.
 pub fn run() -> Result<(), String> {
     let event_loop = winit::event_loop::EventLoop::builder().build().map_err(|e| format!("no window could be opened: {e}"))?;
@@ -901,10 +962,13 @@ pub fn run() -> Result<(), String> {
         window: None,
         present: None,
         blit: (0, 0),
-        paint: None,
+        ui: None,
+        app: None,
+        gfx: Gfx { drawn: HashMap::new() },
         scene: Scene::new("plains", true),
         isle: None,
         last: Instant::now(),
+        seen: 0.0,
         input: Input::default(),
         script: Script::load(),
         began: Instant::now(),

@@ -95,3 +95,8 @@ opt-level = 1
 lto = false
 codegen-units = 16
 incremental = true
+# Where the players' desktops speak Linux: the clipboard over X11 and Wayland both,
+# and the C library's own clock for the local time.
+[target.'cfg(not(windows))'.dependencies]
+arboard = "3"
+libc = "0.3"

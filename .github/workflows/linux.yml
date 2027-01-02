@@ -77,14 +77,19 @@ jobs:
       - name: The window, driven by the script and screenshotted
         run: |
           sudo apt-get install -y xvfb libxkbcommon-x11-0
-          OVERGROVE_SCRIPT="wait 1; shot overgrove.png; wait 1; quit" timeout 60 xvfb-run -a target/release/overgrove 2>&1 | tee run.log || true
+          # The home page, then the settings sheet: the pages the launcher lives on.
+          OVERGROVE_SCRIPT="wait 1.5; shot overgrove.png; open settings; wait 1.5; shot settings.png; quit" timeout 90 xvfb-run -a target/release/overgrove 2>&1 | tee run.log || true
           MSG="$(tail -n 12 run.log | head -c 2500)"
           echo "::error::${MSG//$'\n'/%0A}"
-          ls -la overgrove.png run.log 2>/dev/null || true
-          test -f overgrove.png && test $(wc -c < overgrove.png) -gt 2000 || {
+          ls -la overgrove.png settings.png run.log 2>/dev/null || true
+          OK=true
+          for f in overgrove.png settings.png; do
+            test -f "$f" && test $(wc -c < "$f") -gt 2000 || OK=false
+          done
+          [ "$OK" = true ] || {
             BR="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
             S="$(gh api "repos/$REPO/contents/run.log?ref=$BR" --jq .sha 2>/dev/null || true)"
-            gh api --method PUT "repos/$REPO/contents/run.log" -f message="What the window said" -f branch="$BR" -f content="$(base64 -w0 run.log; printf 'PNG: '; ls -la overgrove.png 2>/dev/null || echo none)" ${S:+-F sha="$S"} >/dev/null || true
+            gh api --method PUT "repos/$REPO/contents/run.log" -f message="What the window said" -f branch="$BR" -f content="$(base64 -w0 run.log; printf 'PNG: '; ls -la overgrove.png settings.png 2>/dev/null || echo none)" ${S:+-F sha="$S"} >/dev/null || true
             exit 1
           }
         env:
@@ -95,6 +100,11 @@ jobs:
         with:
           name: window-log
           path: run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: settings-screenshot
+          path: settings.png
       - uses: actions/upload-artifact@v4
         with:
           name: overgrove-linux
