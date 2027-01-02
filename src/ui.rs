@@ -763,6 +763,8 @@ impl Ui {
         self.paint.photo(&p.i, a, radius, stretch);
         #[cfg(windows)]
         unsafe {
+            let (kx, ky) = (a.w / p.size[0], a.h / p.size[1]);
+            let k = kx.max(ky);
             let props = D2D1_BITMAP_BRUSH_PROPERTIES1 { extendModeX: D2D1_EXTEND_MODE_CLAMP, extendModeY: D2D1_EXTEND_MODE_CLAMP, interpolationMode: if k < 1.0 { D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC } else { D2D1_INTERPOLATION_MODE_LINEAR } };
             let Ok(b) = self.ctx.CreateBitmapBrush(&p.b, Some(&props), None) else { return };
             b.SetTransform(&Matrix3x2 { M11: kx, M12: 0.0, M21: 0.0, M22: ky, M31: a.x + (a.w - p.size[0] * kx) / 2.0, M32: a.y + (a.h - p.size[1] * ky) / 2.0 });
