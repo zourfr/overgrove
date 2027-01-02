@@ -6,7 +6,7 @@ root = pathlib.Path(__file__).resolve().parent.parent
 TOKEN = re.compile(r'''//[^\n]*|/\*.*?\*/|\br(\#*)".*?"\1|b?'(?:\\[^']+|[^\\'])'|(?P<s>b?"(?:\\.|[^"\\])*")''', re.S)
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0"}
 # Starts like a phrase, but is a name, a type, a script word or a protocol.
-NOT = re.compile(r"^(SF |Inter$|Software\\|User-Agent|Content-Type|Bearer|Accept$|GPU |OG[A-Z]*\d|--|[A-Z0-9_]+$|[A-Za-z]+[A-Z][a-z]*[A-Z]\w*$)")
+NOT = re.compile(r"^(SF |Inter$|Software\\|User-Agent|Content-Type|Bearer|Accept$|GPU |OG[A-Z]*\d|--|[A-Z0-9_]+=?\W?$|[A-Za-z]+[A-Z][a-z]*[A-Z]\w*$)")
 
 
 def unescape(s):
@@ -24,7 +24,12 @@ def words(s):
 
 
 # Shown, but not found below: names of tabs made from code, and a hint that starts small.
-keys = {"Content", "Options", "e.g. Survival, Modpacks"}
+keys = {"Content", "Options", "e.g. Survival, Modpacks", "hour", "hours", "minute", "minutes", "under 1 MB", "settings", "the server list", "1 world", "1 setting is different"}
+# What the Client tab shows of the mod's own list.
+client = json.loads((root / "client" / "features.json").read_text(encoding="utf-8"))
+keys.update(client["categories"])
+keys.update(f[k] for f in client["features"] if f.get("ready", True) for k in ("name", "about"))
+keys.update(p[k] for p in json.loads((root / "lists" / "packs.json").read_text(encoding="utf-8")) for k in ("name", "about", "note") if k in p)
 # core has no tf!, but its sentences without values are looked up as they are shown.
 for file in sorted([*(root / "src").rglob("*.rs"), *(root / "core" / "src").rglob("*.rs")]):
     if file.name == "lang.rs":

@@ -34,7 +34,7 @@ The islands have animals and weather, and you can rebuild them block by block. D
 - **Play with friends** without port forwarding through e4mc, or host one world in turns from a shared folder.
 - **World doctor** repairs damaged worlds from backups, and backups can be copied to your cloud folder.
 - **Malware check** of every mod, on your PC.
-- **Overgrove client:** a small mod for Fabric 26.4.1 with FPS, keys, coordinates, zoom and waypoints.
+- **Overgrove client:** more than 70 features for Fabric 26.4.1, each with its own switch: HUD pieces, minimap, freelook, motion blur, dynamic lights, music controls, cosmetics and more, with its own title screen and menus.
 - **13 languages,** and [you can improve them](TRANSLATING.md).
 - **Photo mode:** pose your player on the island and save a picture.
 - **Find anything** with Ctrl+K, and copy worlds, controls and settings from one instance to another.

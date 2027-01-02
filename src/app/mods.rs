@@ -65,7 +65,7 @@ pub fn blocks(u: &mut Ui, all: &[Block], x: f32, top: f32, iw: f32, view: Rect) 
 fn named(all: &[String]) -> String {
     match all.len() {
         0..=4 => all.join(", "),
-        n => format!("{} and {} more", all[..3].join(", "), n - 3),
+        n => tf!("{0} and {1} more", all[..3].join(", "), n - 3),
     }
 }
 
@@ -150,7 +150,7 @@ impl App {
                     }
                 }
                 a.manage.forget_checks();
-                a.say(format!("Your mods are back to {}.", manage::when(old.made())));
+                a.say(tf!("Your mods are back to {0}.", manage::when(old.made())));
             });
         }
         self.mods.setups = all;
@@ -166,7 +166,7 @@ impl App {
         let Some(i) = self.mods.about.clone() else { return };
         let to = i.newer.as_ref().map_or(String::new(), |v| v.version_number.clone());
         u.text(&i.title, x, y, iw, 15.0, true, t.ink);
-        u.text(&format!("You have {}. The newest is {to}.", i.number), x, y + 22.0, iw, 14.0, false, t.soft);
+        u.text(&tf!("You have {0}. The newest is {1}.", i.number, to), x, y + 22.0, iw, 14.0, false, t.soft);
         let v = r(x, y + 54.0, iw + 10.0, foot - y - 68.0);
         match &self.mods.words {
             None => u.text("Asking Modrinth", x, v.y + 6.0, iw, 15.0, false, t.soft),
@@ -183,7 +183,7 @@ impl App {
                 u.set_height("changes", end - top);
             }
         }
-        if u.button("update this", r(x, foot, iw, 48.0), Kind::Primary, Some("sync"), &format!("Update to {to}"), "", !self.busy(&i.project)) {
+        if u.button("update this", r(x, foot, iw, 48.0), Kind::Primary, Some("sync"), &tf!("Update to {0}", to), "", !self.busy(&i.project)) {
             self.sheet = None;
             self.update(vec![i]);
         }
@@ -208,7 +208,7 @@ impl App {
                 }
                 self.reload_items();
             }
-            if u.button(&format!("edit list {n}"), r(px + cw + 2.0, py, 32.0, 32.0), Kind::Ghost, Some("edit"), "", &format!("Change the list {}", l.name), true) {
+            if u.button(&format!("edit list {n}"), r(px + cw + 2.0, py, 32.0, 32.0), Kind::Ghost, Some("edit"), "", &tf!("Change the list {0}", l.name), true) {
                 self.open(Sheet::List(Some(n)));
             }
             px += cw + 40.0;
@@ -287,7 +287,7 @@ impl App {
         let at = |v: &str| match &self.versions { Some(Ok(l)) => l.iter().position(|x| x.id == v), _ => None };
         // The list of versions runs from new to old.
         let older = at(to).zip(at(&i.version)).is_some_and(|(to, now)| to > now);
-        let mut y = y + u.block(&format!("{} runs {} now. Its mods and packs are updated for {to}, and those that aren't ready are switched off.", i.name, describe(&i)), x, y, iw, 15.0, false, t.ink) + 10.0;
+        let mut y = y + u.block(&tf!("{0} runs {1} now. Its mods and packs are updated for {2}, and those that aren't ready are switched off.", i.name, describe(&i), to), x, y, iw, 15.0, false, t.ink) + 10.0;
         let risk = if older { "Worlds you opened in a newer Minecraft can break in an older one." } else { "Worlds you open in the newer Minecraft can't go back to the old one." };
         y += u.block(risk, x, y, iw, 14.0, false, if older { t.bad } else { t.soft }) + 14.0;
         let ready = self.mods.ready.take();
@@ -327,10 +327,10 @@ impl App {
             self.save();
         }
         let half = (iw - 8.0) / 2.0;
-        if u.button("copy version", r(x, foot, half, 48.0), Kind::Quiet, Some("copy"), &format!("New copy on {to}"), "", can) {
+        if u.button("copy version", r(x, foot, half, 48.0), Kind::Quiet, Some("copy"), &tf!("New copy on {0}", to), "", can) {
             self.sheet = None;
             let (biome, to) = (self.free_biome(), to.to_string());
-            self.job("change version", &format!("Copying {} to {to}", i.name), move |tick| {
+            self.job("change version", &tf!("Copying {0} to {1}", i.name, to), move |tick| {
                 let mut s = Store::open();
                 let mut n = duplicate(&mut s, &i.id, &format!("{} {to}", i.name), tick)?;
                 (n.biome, n.version, n.loader_version) = (biome, to, None);
@@ -345,17 +345,17 @@ impl App {
                 let name = n.name.clone();
                 a.welcome_in(n);
                 if !late.is_empty() {
-                    a.say(format!("{name} is ready. Switched off because they aren't: {}.", named(&late)));
+                    a.say(tf!("{0} is ready. Switched off because they aren't: {1}.", name, named(&late)));
                 }
             });
             self.jobs.makes_instance("change version");
             return;
         }
-        if u.button("move version", r(x + half + 8.0, foot, half, 48.0), Kind::Primary, None, &format!("Change to {to}"), "", can) && !self.in_use(&i.id) {
+        if u.button("move version", r(x + half + 8.0, foot, half, 48.0), Kind::Primary, None, &tf!("Change to {0}", to), "", can) && !self.in_use(&i.id) {
             self.sheet = None;
             let (to, id) = (to.to_string(), i.id.clone());
             let now = to.clone();
-            self.job("change version", &format!("Changing {} to {to}", i.name), move |tick| {
+            self.job("change version", &tf!("Changing {0} to {1}", i.name, to), move |tick| {
                 let mut s = Store::open();
                 let copy = if keep {
                     let mut b = duplicate(&mut s, &i.id, &format!("{} (backup, {})", i.name, i.version), tick)?;
@@ -392,7 +392,7 @@ impl App {
                     }
                 }
                 a.manage.forget_checks();
-                a.say(if late.is_empty() { format!("Now on Minecraft {now}.") } else { format!("Now on Minecraft {now}. Switched off because they aren't ready: {}.", named(&late)) });
+                a.say(if late.is_empty() { tf!("Now on Minecraft {0}.", now) } else { tf!("Now on Minecraft {0}. Switched off because they aren't ready: {1}.", now, named(&late)) });
             });
         }
     }
@@ -420,8 +420,8 @@ impl App {
         let titles = |a: &App, h: &Hunt| h.suspects.iter().map(|f| a.items.iter().find(|i| i.file == *f).map_or(f.clone(), |i| i.title.clone())).collect::<Vec<_>>();
         let Some(h) = self.mods.hunt.clone() else {
             let n = self.items.iter().filter(|i| i.kind == What::Mod && !i.off).count();
-            let mut y = y + u.block(&format!("{} has {} switched on. If one of them breaks the game, this finds it.", i.name, count(n as u64, "mod")), x, y, iw, 15.0, false, t.ink) + 12.0;
-            y += u.block(&format!("Overgrove switches half of them off, you start the game, and say whether it broke. That halves the question each time, so about {} will do.", count((n.max(2) as f32).log2().ceil() as u64, "start")), x, y, iw, 15.0, false, t.soft) + 12.0;
+            let mut y = y + u.block(&tf!("{0} has {1} switched on. If one of them breaks the game, this finds it.", i.name, count(n as u64, "mod")), x, y, iw, 15.0, false, t.ink) + 12.0;
+            y += u.block(&tf!("Overgrove switches half of them off, you start the game, and say whether it broke. That halves the question each time, so about {0} will do.", count((n.max(2) as f32).log2().ceil() as u64, "start")), x, y, iw, 15.0, false, t.soft) + 12.0;
             u.block("Nothing is deleted, and you can stop at any time. Use a test world: worlds can lose blocks from mods that are off.", x, y, iw, 15.0, false, t.soft);
             if u.button("start hunt", r(x, foot, iw, 48.0), Kind::Primary, None, if idle { "Start the search" } else { "Looking at your mods" }, "", idle && n > 1) {
                 self.hunt_step(&i, "hunt", |p| {
@@ -441,7 +441,7 @@ impl App {
             let words = if h.wrong {
                 "It broke without that mod too, so the cause isn't one mod alone. It may be two that don't get along, the loader, or Minecraft itself. The Log tab says more.".to_string()
             } else {
-                format!("It looks like {who}. {} off now, and every other mod is on again, except those that need it. Play once to be sure.", if h.suspects.len() == 1 { "It is" } else { "They are" })
+                if h.suspects.len() == 1 { tf!("It looks like {0}. It is off now, and every other mod is on again, except those that need it. Play once to be sure.", who) } else { tf!("It looks like {0}. They are off now, and every other mod is on again, except those that need it. Play once to be sure.", who) }
             };
             u.block(&words, x, y, iw, 15.0, false, t.ink);
             let third = (iw - 16.0) / 3.0;
@@ -465,7 +465,7 @@ impl App {
             }
             return;
         }
-        let y = y + u.block(&format!("Start {}. {} of {} mods are on, and {} are still in question. About {} to go.", h.round, h.on.len(), h.total(), h.suspects.len(), count(h.left() as u64, "start")), x, y, iw, 15.0, true, t.ink) + 12.0;
+        let y = y + u.block(&tf!("Start {0}. {1} of {2} mods are on, and {3} are still in question. About {4} to go.", h.round, h.on.len(), h.total(), h.suspects.len(), count(h.left() as u64, "start")), x, y, iw, 15.0, true, t.ink) + 12.0;
         u.block("Play until it breaks, or until it would have. Then say here how it went.", x, y, iw, 15.0, false, t.soft);
         let up = foot - 56.0;
         for (key, b, words, broke) in [("hunt broke", r(left.x, up, left.w, 48.0), "It broke", true), ("hunt fine", r(right.x, up, right.w, 48.0), "It worked", false)] {
@@ -509,7 +509,7 @@ impl App {
                 self.job("from code", "Building your friend's instance", move |tick| s.build(&mut Store::open(), biome, &place_of, tick), |a, (i, gone)| {
                     a.welcome_in(i);
                     if gone > 0 {
-                        a.say(format!("Ready, but {} from your friend's instance can't be downloaded any more.", count(gone as u64, "thing")));
+                        a.say(tf!("Ready, but {0} from your friend's instance can't be downloaded any more.", count(gone as u64, "thing")));
                     }
                 });
                 self.jobs.makes_instance("from code");
@@ -556,10 +556,14 @@ impl App {
     pub(super) fn mod_guard(&self, i: &Instance) -> impl FnOnce(&dyn Fn(&str)) -> Result<(), String> + Send + 'static {
         let on = self.store.settings.scan_mods && scans(i);
         let (place, id, tx) = (self.place(i), i.id.clone(), self.tx.clone());
-        let (instance, game) = (i.clone(), place.game.clone());
+        let (instance, game, root) = (i.clone(), place.game.clone(), self.store.root.clone());
         move |say| {
             // a stale copy is harmless enough that it never blocks the game
             let _ = crate::client::refresh(&instance, &game);
+            if crate::client::fits(&instance) && crate::client::is_on(&game) {
+                let online = crate::lists::url("rules.json").and_then(|u| crate::net::bytes(&u, 1 << 20).ok());
+                let _ = crate::client::put_rules(&game, &crate::lists::kept(&root, "rules.json"), online);
+            }
             if !on {
                 return Ok(());
             }
@@ -575,9 +579,9 @@ impl App {
             Err(String::new())
         }
     }
-    fn mods_found(&mut self, id: String, r: Report) {
+    pub(super) fn mods_found(&mut self, id: String, r: Report) {
         if let Some(title) = r.stuck.first() {
-            self.say(format!("{title} looks dangerous and couldn't be switched off. Remove it before you play."));
+            self.say(tf!("{0} looks dangerous and couldn't be switched off. Remove it before you play.", title));
         }
         if !r.off.is_empty() {
             self.mods.off.extend(r.off.into_iter().map(|(title, why)| (id.clone(), title, why)));
@@ -610,7 +614,7 @@ impl App {
         let words = if bad { "Dangerous" } else { "Not known" };
         let mut tip = if bad { vec![m.found.danger.clone()] } else { m.found.notes.clone() };
         tip.push(String::new());
-        let tip = format!("{}{NO_PROMISE}", tip.join(". "));
+        let tip = format!("{}{}", tip.join(". "), crate::lang::t(NO_PROMISE));
         let w = u.measure(words, 13.0, bad);
         let a = r(x - 2.0, y - 2.0, w + 16.0, 21.0);
         let k = id(&format!("scan {}", i.file));
@@ -640,7 +644,7 @@ impl App {
         let (left, right) = (r(x, foot, half, 48.0), r(x + half + 8.0, foot, half, 48.0));
         if let Some(i) = self.mods.asking.clone() {
             let why = self.mark_of(&i).map_or(String::new(), |m| m.found.danger.clone());
-            u.block(&format!("{} looks dangerous. {why}. If you switch it on, it can run on this PC the next time you play.", i.title), x, y, iw, 15.0, false, t.ink);
+            u.block(&tf!("{0} looks dangerous. {1}. If you switch it on, it can run on this PC the next time you play.", i.title, why), x, y, iw, 15.0, false, t.ink);
             if u.button("danger keep", left, Kind::Primary, None, "Keep it off", "", true) {
                 (self.sheet, self.mods.asking) = (None, None);
             }
@@ -666,7 +670,7 @@ impl App {
             return;
         };
         let more = match self.mods.off.len() { 1 => String::new(), n => format!(" {} more after this one.", n - 1) };
-        u.block(&format!("{title} looked dangerous, so Overgrove switched it off. {why}. The file is still in the mods folder.{more}"), x, y, iw, 15.0, false, t.ink);
+        u.block(&tf!("{0} looked dangerous, so Overgrove switched it off. {1}. The file is still in the mods folder.{2}", title, why, more), x, y, iw, 15.0, false, t.ink);
         if u.button("danger folder", left, Kind::Quiet, Some("folder"), "Show in folder", "", true) {
             win::open(&self.store.game_dir(&id).join("mods"));
         }

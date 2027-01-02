@@ -20,10 +20,8 @@ abstract class OptionsMixin {
     @Inject(method = "load", at = @At("HEAD"), require = 0)
     private void overgrove$keys(CallbackInfo ci) {
         if (Arrays.asList(keyMappings).contains(Overgrove.ZOOM_KEY)) return;
-        KeyMapping[] more = Arrays.copyOf(keyMappings, keyMappings.length + 3);
-        more[keyMappings.length] = Overgrove.ZOOM_KEY;
-        more[keyMappings.length + 1] = Overgrove.POINT_KEY;
-        more[keyMappings.length + 2] = Overgrove.MENU_KEY;
+        KeyMapping[] more = Arrays.copyOf(keyMappings, keyMappings.length + Overgrove.KEYS.length);
+        System.arraycopy(Overgrove.KEYS, 0, more, keyMappings.length, Overgrove.KEYS.length);
         keyMappings = more;
     }
 }

@@ -1,3 +1,19 @@
+## New in 0.3.1
+
+- **The Overgrove client is now a real client.** More than 70 features for Fabric 26.4.1, each with its own switch: HUD pieces, a minimap, freelook, crosshair editor, toggle sneak and sprint, better chat and tab list, motion blur, dynamic lights, music controls and much more. It has its own title screen, pause menu and menu, in a glass look. Press Right Shift in the game to open it.
+- **Easy to find.** A Client button on Home and a Client tab in every instance.
+- **Make it yours.** HUD presets, profiles, an accent color, your own background, your own font, and a Panorama module.
+- **Free capes, hats, wings and emotes,** all our own designs. In this version only you see them.
+- **Friends in the game.** See who is online, add friends by code, and invite them to your game while the launcher is open.
+- **Fair on servers.** Features a server doesn't allow, such as the minimap and freelook on Hypixel, turn themselves off there.
+- **Safe start.** If the game crashes, it starts once with the client's features off. One click turns them on again.
+- **Mod packs in one click,** downloaded from Modrinth only when you turn them on: FPS, better animations, nature and sound, better textures, survival helper, inventory, builder, far view, replays and voice chat.
+- **Copy and compare settings between instances,** also across Minecraft versions.
+- **A tour** of the launcher and one in the game.
+- **Fixed: Ctrl+K search** closed by itself or didn't show up.
+- **Fixed: the New Year cake** was hollow, with floating snow.
+- **Fixed: instance names were cut** in narrow windows.
+
 ## New in 0.3.0
 
 - **Play with friends, without port forwarding.** Open a world for your friends and send them a code. They connect through e4mc, a free mod. It doesn't have a version for every Minecraft version yet, and Overgrove tells you when it doesn't.

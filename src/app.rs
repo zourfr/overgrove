@@ -11,6 +11,10 @@ use std::{
 use windows::Win32::Foundation::HWND;
 
 mod bedrock;
+mod clienttab;
+mod compare;
+mod notes;
+mod packs;
 mod browse;
 mod friends;
 mod copy;
@@ -127,6 +131,12 @@ enum Sheet {
     AddOn(PathBuf),
     /// Play with friends: invite them, or join with their code.
     Friends,
+    /// What's new in this version.
+    News,
+    /// What differs between two instances' settings.
+    Compare,
+    /// The client's last start crashed: the instance, and what to join.
+    SafeStart(String, Option<String>),
 }
 struct Skin {
     key: String,
@@ -142,6 +152,9 @@ struct RunningInstance {
 }
 
 pub struct App {
+    notes: notes::Notes,
+    compare: compare::Compare,
+    client: clienttab::State,
     finder: Option<Box<find::Find>>,
     copy: copy::Pick,
     bedrock: bedrock::State,
@@ -333,7 +346,9 @@ impl App {
         if let Some(c) = crate::ui::colour(&store.settings.accent) {
             accent.set(c);
         }
+        let notes = notes::Notes::open(&store.root, !store.instances.is_empty());
         let mut a = App {
+            notes, client: Default::default(), compare: Default::default(),
             scene: Scene::new(if biome.is_empty() { "forest" } else { &biome }, store.settings.motion),
             textures: false, new_textures: false, card_to: None, cloud_places: None, cloud_problem: None, year: None, year_to: None, year_offer: None, quit: false, hwnd, tex_dir, tx, rx, waiting: None, versions: None, pings: HashMap::new(), pinged: None, skins: vec![], shown: None, wanted: Default::default(), trying: None, launch: None, playing: String::new(), playing_id: String::new(), playing_as: String::new(), since: None, background_runs: vec![], shared: Default::default(), pals: Default::default(), recorded: true,
             note: None, photo: None, photo_height: 0.0, note_shown: Default::default(), note_left: 0.0, sheet: None, sheet_shown: None, sheet_fresh: false, finder: None, copy: Default::default(), bedrock: Default::default(), find: Field::default(), name: Field::default(), address: Field::default(), version: None, loader: Loader::Vanilla, drag: None, menu: None, picked: None, jobs: Default::default(), browse: Default::default(), items: vec![], items_of: String::new(),
@@ -474,7 +489,7 @@ impl App {
         if self.accounts.full() {
             return u.button(key, b, kind, icon, words, tip, enabled);
         }
-        let name = format!("{}. {LOCKED}", if words.is_empty() { tip } else { words });
+        let name = format!("{}. {}", crate::lang::t(if words.is_empty() { tip } else { words }), crate::lang::t(LOCKED));
         // A small lock on a corner leaves the button's own icon and words as they are.
         let chosen = u.button(key, b, kind, icon, words, if words.is_empty() { &name } else { tip }, enabled);
         u.named(id(key), &name);
@@ -731,6 +746,9 @@ impl App {
             self.open(Sheet::Needs("The full game".into(), Some((id.into(), join))));
             return;
         }
+        if self.ask_safe_start(id, &join) {
+            return;
+        }
         self.start_confirmed(id, join, false);
     }
     fn start_confirmed(&mut self, id: &str, join: Option<String>, demo: bool) {
@@ -801,6 +819,7 @@ impl App {
     }
     /// Called for every frame, and a few times a second while nothing is drawn.
     pub fn tick(&mut self) {
+        self.client_back();
         static HOUR: std::sync::LazyLock<Option<f32>> = std::sync::LazyLock::new(|| std::env::var("OVERGROVE_HOUR").ok()?.parse().ok());
         self.scene.hour = HOUR.unwrap_or_else(|| match self.store.settings.time_of_day.as_str() {
                 "day" => 12.0,
@@ -858,6 +877,10 @@ impl App {
                 _ => self.scene.loading = None,
             }
             self.scene.progress = if s.phase == Phase::Starting { s.progress } else { 0.0 };
+            // The process is there from Starting on, so a crash before the window counts too.
+            if matches!(s.phase, Phase::Starting | Phase::Playing) && !self.client.spawned.contains(&self.playing_id) {
+                self.client.spawned.insert(self.playing_id.clone());
+            }
             match s.phase {
                 Phase::Preparing | Phase::Installing | Phase::Starting => {}
                 Phase::Playing => {
@@ -885,6 +908,7 @@ impl App {
                     }
                 }
                 p => {
+                    self.client_after(&self.playing_id.clone(), matches!(p, Phase::Failed(_)));
                     let played_secs = if self.since.is_some() { l.seconds_played() } else { 0 };
                     let (crashed, summary) = match &p {
                         Phase::Failed(e) => {
@@ -927,6 +951,9 @@ impl App {
         let mut ended = vec![];
         for mut run in std::mem::take(&mut self.background_runs) {
             let st = run.launch.status();
+            if matches!(st.phase, Phase::Starting | Phase::Playing) && !self.client.spawned.contains(&run.id) {
+                self.client.spawned.insert(run.id.clone());
+            }
             match st.phase {
                 Phase::Preparing | Phase::Installing | Phase::Starting => active_runs.push(run),
                 Phase::Playing => {
@@ -934,6 +961,7 @@ impl App {
                     active_runs.push(run);
                 }
                 p => {
+                    self.client_after(&run.id, matches!(p, Phase::Failed(_)));
                     let played_secs = if run.since.is_some() { run.launch.seconds_played() } else { 0 };
                     let (crashed, summary) = match p {
                         Phase::Failed(e) => {
@@ -1179,9 +1207,11 @@ impl App {
 
     /* ---------- drawing ---------- */
     pub fn draw(&mut self, u: &mut Ui, g: &mut Gfx) {
+        self.notes_due();
         let held = self.find_hold(u);
         self.pages(u, g);
         self.find_ui(u, held);
+        self.tour_ui(u);
         if chrome::on() {
             self.window_buttons(u);
         }
@@ -1360,6 +1390,7 @@ impl App {
         if self.scene.page == Page::Home && idle && !modal && self.welcome.is_none() {
             let [w, h] = u.size;
             self.year_card(u, w, h);
+            self.client_card(u);
         }
         self.jobs_card(u);
         self.note(u);
@@ -1439,14 +1470,15 @@ impl App {
         let names = [(Page::Home, "Home"), (Page::Instances, "Instances"), (Page::Browse, "Browse"), (Page::Skins, "Skins")];
         let widths = names.map(|n| u.measure(n.1, 16.0, true) + 36.0);
         let total: f32 = widths.iter().sum::<f32>() + 12.0;
-        let left = (w - total) / 2.0;
+        // Long words in a small window move the tabs aside, so the three buttons beside them always fit.
+        let left = ((w - total) / 2.0).min(end - 172.0 - total);
         u.icon("mark", 28.0, 35.0 - up, 34.0, ink);
         if w > 900.0 {
             let mut vx = 74.0 + u.measure("Overgrove", 24.0, true) + 10.0;
             let label = self.newer.as_ref().map(|n| tf!("Update v{0}", crate::update::label(&n.version))).unwrap_or_default();
             let uw = u.button_width(&label, false, false);
-            // In a narrow window the update takes the place of the name.
-            if self.newer.is_some() && vx + uw > left - 12.0 {
+            // In a narrow window the update or the version takes the place of the name.
+            if vx + if self.newer.is_some() { uw } else { 60.0 } > left - 12.0 {
                 vx = 74.0;
             } else {
                 u.text("Overgrove", 74.0, 37.0 - up, 200.0, 24.0, true, ink);
@@ -1497,7 +1529,7 @@ impl App {
             }
             x += widths[i];
         }
-        self.find_button(u, r(end - 160.0, 28.0 - up, 48.0, 48.0), left + total);
+        self.find_button(u, r(end - 160.0, 28.0 - up, 48.0, 48.0));
         u.panel(r(end - 48.0, 28.0 - up, 48.0, 48.0), 16.0);
         if u.button("settings", r(end - 44.0, 32.0 - up, 40.0, 40.0), Kind::Ghost, Some("gear"), "", "Settings", true) {
             self.open(Sheet::Settings);
@@ -1687,6 +1719,16 @@ impl App {
                 None => self.open(Sheet::New),
             }
         }
+        let mut bw = bw;
+        if let Some(i) = it.as_ref().filter(|i| crate::client::fits(i)) {
+            let cw = u.button_width("Client", false, true);
+            let b = r(58.0 + bw, y, cw, 64.0);
+            u.panel(b, 18.0);
+            if u.button("home client", b.grow(-5.0), Kind::Ghost, None, "Client", "", true) {
+                self.open_client(u, &i.id);
+            }
+            bw += cw + 10.0;
+        }
         if let Some(i) = &it {
             // Beside Play; the others stand after it.
             let party = i.loader != Loader::Bedrock;
@@ -1821,9 +1863,9 @@ impl App {
             self.block_icon(u, &i.biome, b.x + 12.0, b.y + (row_h - icon_sz) / 2.0, icon_sz);
             let tx = b.x + 24.0 + icon_sz;
             let sub = if i.group.trim().is_empty() {
-                format!("{}, {}", describe(i), lower(&ago(i.last_played)))
+                format!("{}, {}", describe(i), lower(&crate::lang::t(&ago(i.last_played))))
             } else {
-                format!("{} · {} · {}", describe(i), i.group.trim(), lower(&ago(i.last_played)))
+                format!("{} · {} · {}", describe(i), i.group.trim(), lower(&crate::lang::t(&ago(i.last_played))))
             };
             if self.store.settings.compact_instances {
                 u.text(&i.name, tx, b.y + 8.0, b.w - (tx - b.x) - 12.0, 15.0, true, t.ink);
@@ -2149,8 +2191,8 @@ impl App {
         u.fill(r(0.0, 0.0, w, h), 0.0, [0.03, 0.05, 0.08, 0.38]);
         // The top row still moves the window.
         u.over |= !chrome::on() || u.mouse[1] > chrome::ROW;
-        let ph = match s { Sheet::Copy(_) | Sheet::New | Sheet::Versions | Sheet::Settings => (h - 60.0).min(620.0), Sheet::Accounts => (h - 60.0).min(540.0), Sheet::Console(..) | Sheet::Import | Sheet::Earlier | Sheet::Changes | Sheet::List(_) | Sheet::Version(_) => (h - 60.0).min(560.0), Sheet::Hunt => 380.0, Sheet::Danger => 280.0, Sheet::Doctor => 360.0, Sheet::Shared => 340.0, Sheet::Recap => (h - 60.0).min(72.0 + recap::CARD[1] + 92.0), Sheet::Report => (h - 60.0).min(580.0), Sheet::Optimize => 370.0, Sheet::Player => 212.0, Sheet::Server(_) => 306.0, Sheet::PublicServers | Sheet::Gallery => (h - 60.0).min(620.0), Sheet::Remove(_) => 206.0, Sheet::Needs(..) => 284.0, Sheet::Loader(..) => 256.0, Sheet::Invite => (h - 60.0).min(520.0), Sheet::Hosting => 230.0, Sheet::AddOn(_) => 224.0, Sheet::Friends => (h - 60.0).min(520.0) };
-        let pw = match s { Sheet::Console(..) => 640.0, Sheet::New | Sheet::Versions | Sheet::Settings | Sheet::Accounts | Sheet::Import | Sheet::Report | Sheet::Earlier | Sheet::Changes | Sheet::List(_) | Sheet::Version(_) | Sheet::Hunt | Sheet::Recap | Sheet::Invite | Sheet::Friends => 540.0, Sheet::PublicServers | Sheet::Gallery => 640.0, _ => 480.0f32 }.min(w - 40.0);
+        let ph = match s { Sheet::New => h - 48.0, Sheet::Copy(_) => (h - 60.0).min(700.0), Sheet::Versions | Sheet::Settings => (h - 60.0).min(620.0), Sheet::Accounts => (h - 60.0).min(540.0), Sheet::Console(..) | Sheet::Import | Sheet::Earlier | Sheet::Changes | Sheet::List(_) | Sheet::Version(_) => (h - 60.0).min(560.0), Sheet::Hunt => 380.0, Sheet::Danger => 280.0, Sheet::Doctor => 360.0, Sheet::Shared => 340.0, Sheet::Recap => (h - 60.0).min(72.0 + recap::CARD[1] + 92.0), Sheet::Report => (h - 60.0).min(580.0), Sheet::Optimize => 370.0, Sheet::Player => 212.0, Sheet::Server(_) => 306.0, Sheet::PublicServers | Sheet::Gallery => (h - 60.0).min(620.0), Sheet::Remove(_) => 206.0, Sheet::Needs(..) => 284.0, Sheet::Loader(..) => 256.0, Sheet::Invite => (h - 60.0).min(520.0), Sheet::Hosting => 230.0, Sheet::AddOn(_) => 224.0, Sheet::Friends => (h - 60.0).min(520.0), Sheet::News => (h - 60.0).min(620.0), Sheet::SafeStart(..) => 270.0, Sheet::Compare => self.compare.tall.max(452.0).min((h - 60.0).min(680.0)) };
+        let pw = match s { Sheet::Console(..) => 640.0, Sheet::New | Sheet::Versions | Sheet::Settings | Sheet::Accounts | Sheet::Import | Sheet::Report | Sheet::Earlier | Sheet::Changes | Sheet::List(_) | Sheet::Version(_) | Sheet::Hunt | Sheet::Recap | Sheet::Invite | Sheet::Friends | Sheet::News => 540.0, Sheet::Compare => 640.0, Sheet::PublicServers | Sheet::Gallery => 640.0, _ => 480.0f32 }.min(w - 40.0);
         let p = r((w - pw) / 2.0, (h - ph) / 2.0 + 12.0 * (1.0 - a), pw, ph);
         u.panel(p, 28.0);
         let (x, iw) = (p.x + 24.0, pw - 48.0);
@@ -2172,6 +2214,8 @@ impl App {
             Sheet::Loader(..) => "Add a mod loader?",
             Sheet::Earlier => "Earlier mod setups",
             Sheet::Changes => "What's new",
+            Sheet::News => "What's new",
+            Sheet::SafeStart(..) => "Start without the client?",
             Sheet::List(None) => "New list",
             Sheet::List(Some(_)) => "Change this list",
             Sheet::Version(_) | Sheet::Versions => "Change Minecraft version",
@@ -2182,7 +2226,9 @@ impl App {
             Sheet::Recap => "Your time in Minecraft",
             Sheet::Invite => "A friend's invite",
             Sheet::Hosting => "Your server is running",
+            Sheet::Copy(_) if self.copy.choose_from => "Copy from another instance",
             Sheet::Copy(_) => "Copy to another instance",
+            Sheet::Compare => "Compare settings",
             Sheet::AddOn(_) => "Add this to Bedrock?",
             Sheet::Friends => "Play with friends",
         };
@@ -2252,6 +2298,9 @@ impl App {
                     }
                 }
             }
+            Sheet::Compare => self.compare_sheet(u, x, p.y + 68.0, iw, foot),
+            Sheet::News => self.news_sheet(u, x, p.y + 68.0, iw, foot),
+            Sheet::SafeStart(of, join) => self.safe_start_sheet(u, x, p.y + 72.0, iw, foot, of, join),
             Sheet::Loader(kind, project, title) => {
                 let n = self.current().map_or(String::new(), |i| i.name.clone());
                 u.block(&tf!("{0} runs Minecraft without mods. {1} needs a loader. Fabric suits most mods.", n, title), x, p.y + 72.0, iw, 15.0, false, t.soft);
@@ -2377,7 +2426,7 @@ impl App {
                 u.state(k, true);
             } else if n >= locked {
                 u.icon("lock", b.x + b.w - 27.0, b.y + 11.0, 16.0, t.soft);
-                u.named(k, &format!("{i}. {LOCKED}"));
+                u.named(k, &format!("{}. {}", crate::lang::t(i), crate::lang::t(LOCKED)));
             }
             u.focus_ring(k, b.grow(-3.0), 10.0);
             if chosen {
@@ -2420,6 +2469,9 @@ impl App {
             "skins" => self.go(Page::Skins),
             "browse" => self.go(Page::Browse),
             "find" => self.browse.text.set(b),
+            "tour" => self.start_tour(),
+            "news" => self.open(Sheet::News),
+            "safestart" => self.open(Sheet::SafeStart(self.store.settings.selected.clone(), None)),
             "map" => self.open_map(b),
             "maprow" => self.map_press(b),
             "update" => if let Some(n) = self.newer.clone() { self.update_now(n) },
@@ -2452,7 +2504,7 @@ impl App {
             "optimize" => if b == "go" { self.optimize() } else if b == "undo" { self.unoptimize() } else { self.open(Sheet::Optimize) },
             "report" => self.report(None),
             "part" => self.part = [settings::Part::Game, settings::Part::Look, settings::Part::Island, settings::Part::Overgrove, settings::Part::About][b.parse::<usize>().unwrap_or(0) % 5],
-            "tab" => self.tab([manage::Tab::Content, manage::Tab::Worlds, manage::Tab::Pictures, manage::Tab::Log, manage::Tab::Options, manage::Tab::Friends][b.parse::<usize>().unwrap_or(0) % 6]),
+            "tab" => self.tab([manage::Tab::Content, manage::Tab::Worlds, manage::Tab::Pictures, manage::Tab::Log, manage::Tab::Options, manage::Tab::Friends, manage::Tab::Client][b.parse::<usize>().unwrap_or(0) % 7]),
             "check" => self.check_updates(),
             "paint" => self.edit(Some(&self.store.settings.skin.clone())),
             "dab" => self.dab(),
@@ -2484,6 +2536,8 @@ impl App {
             "year" => self.year_script(b),
             "search" => self.find_step(b),
             "copy" => self.copy_step(b),
+            "copyfrom" => self.fresh.from = Some(b.into()),
+            "compare" => { let (a, b) = b.split_once(' ').unwrap_or((b, "")); self.open_compare(a, Some(b).filter(|b| !b.is_empty())) }
             "bedrock" => self.bedrock_step(b),
             "card" => self.card_to = Some(b.into()),
             "mcto" => self.open(Sheet::Version(b.into())),

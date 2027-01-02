@@ -28,7 +28,7 @@ jobs:
         env:
           OVERGROVE_MICROSOFT_APP: ${{ secrets.OVERGROVE_MICROSOFT_APP }}
           OVERGROVE_DISCORD_APP: ${{ secrets.OVERGROVE_DISCORD_APP }}
-          OVERGROVE_FRIENDS: ${{ vars.OVERGROVE_FRIENDS }}
+          OVERGROVE_FRIENDS: ${{ secrets.OVERGROVE_FRIENDS }}
       - run: Copy-Item target/x86_64-pc-windows-msvc/release/overgrove.exe Overgrove.exe
       - uses: actions/upload-artifact@v4
         with:

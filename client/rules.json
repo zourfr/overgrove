@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "servers": [
+    {"address": "hypixel.net", "brand": "hypixel", "off": ["minimap", "freelook", "toggle-sprint"], "why": "Hypixel does not allow these."},
+    {"address": "hypixel.io", "off": ["minimap", "freelook", "toggle-sprint"], "why": "Hypixel does not allow these."}
+  ]
+}

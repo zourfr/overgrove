@@ -1,5 +1,5 @@
 //! Modrinth: search, details, installing with everything a project needs, updates.
-use crate::net;
+use crate::{lang::tf, net};
 use overgrove_core::{Instance, Loader};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -11,8 +11,14 @@ use std::{
 const API: &str = "https://api.modrinth.com/v2";
 const IRIS: &str = "YL57xq9U";
 /// Words in the errors of `install` that mean the thing itself doesn't fit, not that something went wrong.
-pub const NOT_FOR: &str = "has no version for";
-pub const CLASH: &str = "doesn't work together with";
+pub const NOT_FOR: &str = "{0} has no version for {1} {2}.";
+pub const CLASH: &str = "{0} doesn't work together with {1}, which this instance has.";
+/// Whether a message is this one, in the language it was made in: its longest stretch of fixed words is in it.
+pub fn says(message: &str, template: &str) -> bool {
+    let shown = crate::lang::t(template);
+    let fixed = shown.split(['{', '}']).step_by(2).max_by_key(|s| s.trim().len()).unwrap_or_default().trim();
+    !fixed.is_empty() && message.contains(fixed)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -369,9 +375,9 @@ impl Place {
         off.push(OFF);
         let (from, to) = if i.off { (PathBuf::from(off), on) } else { (on, PathBuf::from(off)) };
         if to.exists() {
-            return Err(format!("{} is in the folder twice. Remove one of them first.", i.title));
+            return Err(tf!("{0} is in the folder twice. Remove one of them first.", i.title));
         }
-        fs::rename(from, to).map_err(|_| format!("Couldn't change {}. Close the game first.", i.title))
+        fs::rename(from, to).map_err(|_| tf!("Couldn't change {0}. Close the game first.", i.title))
     }
     /// Overgrove's own folder, from instances/<id>/content.json.
     pub fn root(&self) -> &Path {
@@ -379,7 +385,7 @@ impl Place {
     }
     /// To the recycle bin.
     pub fn remove(&self, i: &Item) -> Result<(), String> {
-        crate::win::recycle(&self.path(i)).map_err(|_| format!("Couldn't remove {}. Close the game first.", i.title))?;
+        crate::win::recycle(&self.path(i)).map_err(|_| tf!("Couldn't remove {0}. Close the game first.", i.title))?;
         self.change(|l| l.retain(|k| k.file != i.file))
     }
     /// Names the files Overgrove didn't put there, and looks for newer versions of all of them.
@@ -482,6 +488,13 @@ impl Place {
 
     /// Installs a project and everything it needs. Gives back the titles that were added.
     pub fn install(&self, k: Kind, id: &str, version: Option<Version>, world: Option<&str>, tick: &dyn Fn(&str, f32) -> bool) -> Result<Vec<String>, String> {
+        self.put_in(k, id, version, world, false, tick)
+    }
+    /// A mod for a pack: what it needs comes only from stable releases too.
+    pub fn install_releases(&self, id: &str, version: Version, tick: &dyn Fn(&str, f32) -> bool) -> Result<Vec<String>, String> {
+        self.put_in(Kind::Mod, id, Some(version), None, true, tick)
+    }
+    fn put_in(&self, k: Kind, id: &str, version: Option<Version>, world: Option<&str>, stable: bool, tick: &dyn Fn(&str, f32) -> bool) -> Result<Vec<String>, String> {
         let mut have = self.read();
         have.retain(|i| self.path(i).exists());
         let mut queue = vec![(k, id.to_string(), version, false)];
@@ -496,15 +509,16 @@ impl Place {
                 continue;
             }
             let p = project(&id)?;
-            if !tick(&format!("Getting {}", p.title), 0.0) {
+            if !tick(&tf!("Getting {0}", p.title), 0.0) {
                 return Err(net::CANCELLED.into());
             }
             let v = match version {
                 Some(v) => v,
                 None => {
                     let all = versions(&id, k, Some(&self.lock))?;
-                    let best = all.iter().position(|v| v.version_type == "release").unwrap_or(0);
-                    all.into_iter().nth(best).ok_or(format!("{} {NOT_FOR} {} {}.", p.title, self.lock.loader.label(), self.lock.mc))?
+                    let release = all.iter().position(|v| v.version_type == "release");
+                    let best = release.unwrap_or(if stable { all.len() } else { 0 });
+                    all.into_iter().nth(best).ok_or_else(|| tf!("{0} has no version for {1} {2}.", p.title, self.lock.loader.label(), self.lock.mc))?
                 }
             };
             for n in &v.dependencies {
@@ -515,7 +529,7 @@ impl Place {
                 };
                 if n.dependency_type == "incompatible" {
                     if let Some(i) = have.iter().find(|i| i.project == id) {
-                        return Err(format!("{} {CLASH} {}, which this instance has.", p.title, i.title));
+                        return Err(tf!("{0} doesn't work together with {1}, which this instance has.", p.title, i.title));
                     }
                 } else if n.dependency_type == "required" && !queue.iter().any(|q| q.1 == id) {
                     queue.push((Kind::Mod, id, None, true));
@@ -531,19 +545,19 @@ impl Place {
             let to = self.game.join(&file);
             let old: Vec<Item> = have.iter().filter(|i| i.project == id && i.file.starts_with(&folder)).cloned().collect();
             if to.exists() && !old.iter().any(|o| o.file == file) && net::sha1_of(&to).as_deref() != Some(&f.hashes.sha1) {
-                return Err(format!("A different file called {} is already there. Remove it first.", f.filename));
+                return Err(tf!("A different file called {0} is already there. Remove it first.", f.filename));
             }
             // Where the old one lies now, before the new one can take its name. What was off stays off.
             let lay: Vec<PathBuf> = old.iter().map(|o| self.path(o)).collect();
             let was_off = !lay.is_empty() && lay.iter().all(|p| p.extension().is_some_and(|e| e == &OFF[1..]));
-            net::download(&f.url, &to, &f.hashes.sha1, &|n| tick(&format!("Getting {}{}", p.title, overgrove_core::amount(n, f.size)), n as f32 / f.size.max(1) as f32))?;
+            net::download(&f.url, &to, &f.hashes.sha1, &|n| tick(&tf!("Getting {0}{1}", p.title, overgrove_core::amount(n, f.size)), n as f32 / f.size.max(1) as f32))?;
             for o in lay.iter().filter(|o| **o != to) {
                 let _ = crate::win::recycle(o);
             }
             if was_off {
                 let mut off = to.clone().into_os_string();
                 off.push(OFF);
-                fs::rename(&to, off).map_err(|e| format!("Couldn't keep {} switched off: {e}", p.title))?;
+                fs::rename(&to, off).map_err(|e| tf!("Couldn't keep {0} switched off: {1}", p.title, e))?;
             }
             have.retain(|i| !old.iter().any(|o| o.file == i.file) && i.file != file);
             have.push(Item { kind: k, project: id, version: v.id.clone(), title: p.title.clone(), file, url: f.url.clone(), sha1: f.hashes.sha1.clone(), sha512: f.hashes.sha512.clone(), size: f.size, number: v.version_number.clone(), icon: p.icon_url.clone(), off: false, fits: false, newer: None, withdrawn: String::new() });
@@ -653,5 +667,14 @@ mod tests {
     fn facets_follow_the_instance() {
         let q = Query { lock: Some(Lock { mc: "1.21.8".into(), loader: Loader::Quilt }), tags: vec![("magic", true), ("cursed", false)], ..Default::default() };
         assert_eq!(q.facets(), r#"[["project_type:mod"],["versions:1.21.8"],["categories:quilt","categories:fabric"],["categories:magic"],["categories!=cursed"]]"#);
+    }
+}
+
+#[cfg(test)]
+mod says_tests {
+    #[test]
+    fn a_message_is_known_by_its_template() {
+        assert!(super::says("Sodium is not for Minecraft 1.8.9", "{0} is not for Minecraft {1}"));
+        assert!(!super::says("Sodium is ready", "{0} is not for Minecraft {1}"));
     }
 }

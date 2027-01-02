@@ -142,7 +142,7 @@ impl Place {
                 ready = match self.install(i.kind, &i.project, Some((**v).clone()), world, &step) {
                     Ok(_) => true,
                     // Something it needs isn't there yet, so it can't run either.
-                    Err(e) if e.contains(modrinth::NOT_FOR) || e.contains(modrinth::CLASH) => false,
+                    Err(e) if modrinth::says(&e, modrinth::NOT_FOR) || modrinth::says(&e, modrinth::CLASH) => false,
                     Err(e) => return Err(e),
                 };
             }

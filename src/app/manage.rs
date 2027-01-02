@@ -12,6 +12,7 @@ pub enum Tab {
     Log,
     Friends,
     Options,
+    Client,
 }
 pub struct World {
     folder: String,
@@ -62,10 +63,10 @@ impl Manage {
 pub fn when(t: SystemTime) -> String {
     let [y, m, d, h, n] = win::local(t);
     const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    format!("{d} {} {y}, {h:02}:{n:02}", MONTHS[(m as usize).clamp(1, 12) - 1])
+    format!("{d} {} {y}, {h:02}:{n:02}", crate::lang::t(MONTHS[(m as usize).clamp(1, 12) - 1]))
 }
 pub fn megabytes(n: u64) -> String {
-    if n >= 1 << 30 { format!("{:.1} GB", n as f64 / (1u64 << 30) as f64) } else { if n < 1 << 20 { "under 1 MB".into() } else { format!("{} MB", n.div_ceil(1 << 20)) } }
+    if n >= 1 << 30 { format!("{:.1} GB", n as f64 / (1u64 << 30) as f64) } else { if n < 1 << 20 { crate::lang::t("under 1 MB").into_owned() } else { tf!("{0} MB", n.div_ceil(1 << 20)) } }
 }
 pub fn format_playtime(secs: u64) -> String {
     let mins = secs / 60;
@@ -171,6 +172,10 @@ impl App {
             }
             Tab::Worlds => self.read_worlds(),
             Tab::Friends => self.open_friends(&i),
+            Tab::Client => {
+                self.read_client(&i.id);
+                self.read_packs(&i.id);
+            }
             Tab::Pictures => {
                 let game_shots = game.clone();
                 self.later(
@@ -299,7 +304,7 @@ impl App {
     }
     pub(super) fn update(&mut self, which: Vec<Item>) {
         let Some(i) = self.current().cloned() else { return };
-        let why = if let [one] = &which[..] { format!("Before updating {}", one.title) } else { format!("Before updating {} things", which.len()) };
+        let why = if let [one] = &which[..] { tf!("Before updating {0}", one.title) } else { tf!("Before updating {0} things", which.len()) };
         if let Err(e) = self.place(&i).keep(&i, &why) {
             self.say(e);
             return;
@@ -341,6 +346,8 @@ impl App {
         }
         let bedrock = i.loader == Loader::Bedrock;
         let tab = self.manage.tab.unwrap_or(tab);
+        // The chosen instance may not have the tab that was open.
+        let tab = if tab == Tab::Client && (bedrock || i.loader == Loader::Horizon) { Tab::Content } else { tab };
         u.panel(c, 28.0);
         let pw = u.button_width("Play", true, false);
         let x = c.x + c.w - 20.0 - pw;
@@ -348,9 +355,14 @@ impl App {
             self.start(&i.id, None);
         }
         // Here too: this panel covers the card that has it, and stays open while a game runs.
-        let bw = u.button_width("Build island", false, false);
+        let mut bw = u.button_width("Build island", false, false);
+        // A narrow window: when the name would be cut, this button keeps only its picture.
+        let small = x - bw - 6.0 - c.x - 134.0 < u.measure(&i.name, 19.0, true);
+        if small {
+            bw = 44.0;
+        }
         let x = x - bw - 6.0;
-        if u.button("build managed", r(x - 50.0, c.y + 20.0, bw, 44.0), Kind::Quiet, None, "Build island", "Customize this island in 3D", self.textures) {
+        if u.button("build managed", r(x - 50.0, c.y + 20.0, bw, 44.0), Kind::Quiet, small.then_some("edit"), if small { "" } else { "Build island" }, if small { "Build island" } else { "Customize this island in 3D" }, self.textures) {
             self.open_island_editor(g);
         }
         if u.button("done managing", r(c.x + c.w - 62.0, c.y + 20.0, 44.0, 44.0), Kind::Ghost, Some("close"), "", "Done", true) {
@@ -360,16 +372,26 @@ impl App {
         u.text(&i.name, c.x + 76.0, c.y + 20.0, x - c.x - 134.0, 19.0, true, t.ink);
         u.text(&describe(i), c.x + 76.0, c.y + 45.0, x - c.x - 134.0, 13.0, false, t.soft);
         let mut x = c.x + 18.0;
-        for q in [Tab::Content, Tab::Worlds, Tab::Pictures, Tab::Friends, Tab::Options].into_iter().filter(|q| !bedrock || *q == Tab::Options || super::bedrock::has_tab(*q)) {
-            let n = if bedrock && q == Tab::Content { "Add-ons".to_string() } else { format!("{q:?}") };
-            let cw = u.measure(&n, 15.0, true) + 24.0;
-            if self.choice(u, &n, r(x, c.y + 80.0, cw, 38.0), q == tab || q == Tab::Options && tab == Tab::Log) {
+        let named: Vec<(Tab, String)> = [Tab::Content, Tab::Worlds, Tab::Pictures, Tab::Friends, Tab::Options, Tab::Client].into_iter().filter(|q| (!bedrock || *q == Tab::Options || super::bedrock::has_tab(*q)) && (*q != Tab::Client || !bedrock && i.loader != Loader::Horizon)).map(|q| (q, if bedrock && q == Tab::Content { "Add-ons".to_string() } else { format!("{q:?}") })).collect();
+        // Long words give up the room inside their tabs before the last tab leaves the panel.
+        let words: f32 = named.iter().map(|n| u.measure(&n.1, 15.0, true)).sum();
+        let fit = (c.w - 36.0 - words) / named.len() as f32 - 2.0;
+        // Too long even when packed: with two rows there is room again.
+        let pad = if fit < 8.0 { 20.0 } else { fit.min(24.0).floor() };
+        let mut row = c.y + 80.0;
+        for (q, n) in named {
+            let cw = u.measure(&n, 15.0, true) + pad;
+            // Still too wide: the rest of the tabs go on a second row.
+            if x + cw > c.x + c.w - 16.0 {
+                (x, row) = (c.x + 18.0, row + 42.0);
+            }
+            if self.choice(u, &n, r(x, row, cw, 38.0), q == tab || q == Tab::Options && tab == Tab::Log) {
                 u.scroll_to("managed", 0.0);
                 self.tab(q);
             }
             x += cw + 2.0;
         }
-        let mut v = r(c.x + 12.0, c.y + 130.0, c.w - 24.0, c.h - 142.0);
+        let mut v = r(c.x + 12.0, row + 50.0, c.w - 24.0, c.y + c.h - row - 62.0);
         if !bedrock && matches!(tab, Tab::Options | Tab::Log) {
             let mut x = v.x + 6.0;
             for (n, to, java) in [("General", Tab::Options, false), ("Java", Tab::Options, true), ("Fix problems", Tab::Log, false)] {
@@ -401,6 +423,7 @@ impl App {
             Tab::Pictures => self.pictures(u, v, i),
             Tab::Log => self.log(u, v, i),
             Tab::Friends => self.friends_tab(u, v, i),
+            Tab::Client => self.client_tab(u, v, i),
             Tab::Options => self.options(u, v, i),
         }
     }
@@ -425,12 +448,17 @@ impl App {
         let (label, on) = if self.manage.checking { ("Checking".to_string(), false) } else if new.is_empty() { ("Check updates".into(), !self.items.is_empty()) } else { (tf!("Update all ({0})", new.len()), true) };
         let cw = u.button_width(&label, true, false);
         x -= cw + 6.0;
-        if u.button("updates", r(x, v.y, cw, 42.0), if new.is_empty() { Kind::Quiet } else { Kind::Primary }, Some("sync"), &label, "", on) {
+        // In longer languages the third button takes a second row.
+        let mut row = v.y;
+        if x < v.x + 6.0 {
+            (x, row) = (v.x + v.w - 8.0 - cw, v.y + 48.0);
+        }
+        if u.button("updates", r(x, row, cw, 42.0), if new.is_empty() { Kind::Quiet } else { Kind::Primary }, Some("sync"), &label, "", on) {
             if new.is_empty() { self.check_updates() } else { self.update(new) }
         }
         let words = self.manage.checked.clone().unwrap_or_else(|| match self.items.len() { 0 => String::new(), n => count(n as u64, "thing").to_string() });
-        u.text(&words, v.x + 12.0, v.y + 12.0, x - v.x - 20.0, 14.0, false, t.soft);
-        let mut top_y = v.y + 50.0;
+        u.text(&words, v.x + 12.0, row + 12.0, x - v.x - 20.0, 14.0, false, t.soft);
+        let mut top_y = row + 50.0;
         // Visual Profiles (One-Click Loadouts)
         if !self.items.is_empty() {
             let mut px = v.x + 8.0;
@@ -634,37 +662,64 @@ impl App {
             return;
         };
         let game = self.store.game_dir(&i.id);
-        if worlds.is_empty() && backups.is_empty() {
-            u.block("No worlds yet. Those you make in Minecraft appear here, and you can back them up.", v.x + 12.0, v.y + 12.0, v.w - 24.0, 15.0, false, t.soft);
-        }
-        const ROW: f32 = 66.0;
+        let (bw, mw, kw) = (u.button_width("Back up", false, false), u.button_width("Map", false, false), u.button_width("Check", false, false));
+        // With long words the buttons leave the name no room, so they go under it.
+        let narrow = v.w - 10.0 - bw - mw - kw - 136.0 < 170.0;
+        let row = if narrow { 110.0 } else { 66.0 };
+        // Even on their own row they may need to be smaller.
+        let fit = ((v.w - 134.0) / (bw + mw + kw)).min(1.0);
+        let (bw, mw, kw) = (bw * fit, mw * fit, kw * fit);
         let here: Vec<String> = worlds.iter().map(|w| w.folder.clone()).collect();
         // With no world at all, the words above need their room first.
         let gap = if worlds.is_empty() && backups.is_empty() { 60.0 } else { 0.0 };
+        // Their names and what they are for, before the list.
+        const GUIDE: f32 = 150.0;
         let extra = gap + self.shared_rows(u, v, 0.0, i, &here, false);
-        let off = u.scroll("managed", v, worlds.len() as f32 * ROW + extra + super::timeline::height(&backups));
+        let off = u.scroll("managed", v, worlds.len() as f32 * row + extra + GUIDE + super::timeline::height(&backups));
         u.clip_to(Some(v));
         let mut y = v.y - off;
+        let cw = u.button_width("Cloud folder", false, false);
+        let tw = v.w - cw - 44.0;
+        for (n, (name, words)) in [
+            ("Host in turns", "Share a world with friends: press the friends button beside it."),
+            ("World doctor", "Finds and repairs damage: press Check beside a world."),
+            ("Cloud backups", "Copies each new backup to OneDrive, Dropbox or any folder."),
+        ].into_iter().enumerate() {
+            let line = y + n as f32 * 48.0;
+            u.text(name, v.x + 12.0, line + 6.0, tw, 15.0, true, t.ink);
+            u.text(words, v.x + 12.0, line + 27.0, if n == 2 { tw } else { v.w - 24.0 }, 13.0, false, t.soft);
+        }
+        if u.button("worlds cloud", r(v.x + v.w - 18.0 - cw, y + 101.0, cw, 40.0), Kind::Quiet, None, "Cloud folder", "", true) {
+            self.part = super::settings::Part::Overgrove;
+            self.open(Sheet::Settings);
+            u.scroll_to("settings part", 0.0);
+            u.mark = Some(Mark { words: "Copy world backups to a cloud folder", left: 2.0 });
+        }
+        y += GUIDE;
+        if gap > 0.0 {
+            u.block("No worlds yet. Those you make in Minecraft appear here, and you can back them up.", v.x + 12.0, y + 8.0, v.w - 24.0, 15.0, false, t.soft);
+        }
         for w in &worlds {
-            let b = r(v.x, y, v.w - 10.0, ROW);
-            y += ROW;
-            let (bw, mw, cw) = (u.button_width("Back up", false, false), u.button_width("Map", false, false), u.button_width("Check", false, false));
-            u.text(&w.folder, b.x + 12.0, b.y + 13.0, b.w - bw - mw - cw - 136.0, 16.0, true, t.ink);
-            u.text(&format!("{}, {}", w.played.map_or("Never saved".into(), when), megabytes(w.size)), b.x + 12.0, b.y + 37.0, b.w - bw - mw - cw - 136.0, 13.0, false, t.soft);
-            if u.button(&format!("world {}", w.folder), r(b.x + b.w - 50.0, b.y + 12.0, 42.0, 42.0), Kind::Ghost, Some("folder"), "", "Open folder", true) {
+            let b = r(v.x, y, v.w - 10.0, row);
+            y += row;
+            let room = if narrow { b.w - 24.0 } else { b.w - bw - mw - kw - 136.0 };
+            let by = b.y + if narrow { 60.0 } else { 12.0 };
+            u.text(&w.folder, b.x + 12.0, b.y + 13.0, room, 16.0, true, t.ink);
+            u.text(&format!("{}, {}", w.played.map_or_else(|| crate::lang::t("Never saved").into_owned(), when), megabytes(w.size)), b.x + 12.0, b.y + 37.0, room, 13.0, false, t.soft);
+            if u.button(&format!("world {}", w.folder), r(b.x + b.w - 50.0, by, 42.0, 42.0), Kind::Ghost, Some("folder"), "", "Open folder", true) {
                 win::open(&game.join("saves").join(&w.folder));
             }
-            if u.button(&format!("check {}", w.folder), r(b.x + b.w - 120.0 - bw - mw - cw, b.y + 12.0, cw, 42.0), Kind::Quiet, None, "Check", "Look for damage in this world", !self.busy(&format!("doctor {}", w.folder))) {
+            if u.button(&format!("check {}", w.folder), r(b.x + b.w - 120.0 - bw - mw - kw, by, kw, 42.0), Kind::Quiet, None, "Check", "Look for damage in this world", !self.busy(&format!("doctor {}", w.folder))) {
                 self.check_world(i, &w.folder);
             }
-            if u.button(&format!("map {}", w.folder), r(b.x + b.w - 112.0 - bw - mw, b.y + 12.0, mw, 42.0), Kind::Quiet, None, "Map", "", true) {
+            if u.button(&format!("map {}", w.folder), r(b.x + b.w - 112.0 - bw - mw, by, mw, 42.0), Kind::Quiet, None, "Map", "", true) {
                 self.open_map(&w.folder);
             }
-            if u.button(&format!("turns {}", w.folder), r(b.x + b.w - 96.0, b.y + 12.0, 42.0, 42.0), Kind::Ghost, Some("friends"), "", "Host in turns with friends", true) {
+            if u.button(&format!("turns {}", w.folder), r(b.x + b.w - 96.0, by, 42.0, 42.0), Kind::Ghost, Some("friends"), "", "Host in turns with friends", true) {
                 self.open_shared(&i.id, &w.folder);
             }
             let key = format!("back up {}", w.folder);
-            if u.button(&key, r(b.x + b.w - 104.0 - bw, b.y + 12.0, bw, 42.0), Kind::Quiet, None, "Back up", "", !self.busy(&key)) {
+            if u.button(&key, r(b.x + b.w - 104.0 - bw, by, bw, 42.0), Kind::Quiet, None, "Back up", "", !self.busy(&key)) {
                 let to = super::timeline::free_name(&self.store.root.join("backups").join(&i.id).join(&w.folder), &super::timeline::stamp());
                 let from = game.join("saves").join(&w.folder);
                 let name = w.folder.clone();
@@ -905,6 +960,24 @@ impl App {
         let mut m = std::mem::take(&mut self.manage);
         let mut new = i.clone();
         if !m.java_page {
+        u.text("Settings of this instance", x, y, iw, 13.0, false, t.soft);
+        y += 20.0;
+        let mut bx = x;
+        for (key, label, icon) in [("option copyto", "Copy to another instance", "copy"), ("option copyfrom", "Copy from another instance", "import"), ("option compare", "Compare settings", "swap")] {
+            let bw = u.button_width(label, true, false);
+            if bx + bw > x + iw {
+                (bx, y) = (x, y + 46.0);
+            }
+            if u.button(key, r(bx, y, bw, 40.0), Kind::Quiet, Some(icon), label, "", true) {
+                match key {
+                    "option copyto" => self.open_copy(&i.id),
+                    "option copyfrom" => self.open_copy_from(&i.id),
+                    _ => self.open_compare(&i.id, None),
+                }
+            }
+            bx += bw + 8.0;
+        }
+        y += 56.0;
         u.text("Name", x, y, half, 13.0, false, t.soft);
         u.text("Group", x + half + 10.0, y, half, 13.0, false, t.soft);
         u.field("option name", r(x, y + 22.0, half, 44.0), &mut m.name, "Name", None);
@@ -1002,10 +1075,7 @@ impl App {
             let game = self.place(i).game;
             let on = crate::client::is_on(&game);
             if u.switch("option overgrove client", r(x - 12.0, y, iw + 24.0, 56.0), "Overgrove client", "FPS, keys, coordinates, zoom, waypoints and friends in the game. Press Right Shift to change it.", on) && !self.in_use(&i.id) {
-                if let Err(e) = if on { crate::client::turn_off(&game) } else { crate::client::turn_on(&game) } {
-                    self.say(tf!("Couldn't change the Overgrove client: {0}", e));
-                }
-                self.reload_items();
+                self.switch_client(&i.id, !on);
             }
             y += 60.0;
         }
@@ -1090,7 +1160,7 @@ impl App {
         }
 
         let mut bx = x;
-        for (key, label, icon) in [("option copy", "Duplicate", "copy"), ("option copyto", "Copy to another instance...", "import"), ("option desk", "Desktop shortcut", "play"), ("option code", "Copy share code", "copy"), ("option share", "Export .mrpack", "import"), ("option move", "Export .zip bundle", "folder"), ("option delete", "Delete", "trash")].into_iter().filter(|_| !m.java_page) {
+        for (key, label, icon) in [("option copy", "Duplicate", "copy"), ("option desk", "Desktop shortcut", "play"), ("option code", "Copy share code", "copy"), ("option share", "Export .mrpack", "import"), ("option move", "Export .zip bundle", "folder"), ("option delete", "Delete", "trash")].into_iter().filter(|_| !m.java_page) {
             let bw = u.button_width(label, true, false);
             if bx + bw > x + iw {
                 bx = x;
@@ -1110,7 +1180,6 @@ impl App {
                         }, |a, i| a.welcome_in(i));
                         self.jobs.makes_instance(key);
                     }
-                    "option copyto" => self.open_copy(&i.id),
                     "option desk" => {
                         let r = crate::desktop::on_desktop(&i.name, &crate::desktop::Ask { id: i.id.clone(), join: None });
                         self.say(r.map_or_else(|e| e, |()| tf!("{0} is on your desktop. It goes straight into the game.", i.name)));

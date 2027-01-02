@@ -281,6 +281,7 @@ fn icon_path(n: &str) -> (&'static str, bool) {
         "copy" => ("M9 9 H19.5 V19.5 H9 Z M5 15 V4.5 H15", false),
         "chart" => ("M5 19.5 V13 M12 19.5 V5 M19 19.5 V9.5", false),
         "news" => ("M6 4 H18 V20 H6 Z M9 8.5 H15 M9 12 H15 M9 15.5 H12.5", false),
+        "swap" => ("M4 8.5 H19 M15 4.5 L19 8.5 L15 12.5 M20 15.5 H5 M9 11.5 L5 15.5 L9 19.5", false),
         "sync" => ("M19 12 A7 7 0 1 1 16.5 6.6 M16.8 3 V7 H12.8", false),
         "undo" => ("M8 5 L4 9 L8 13 M4 9 H14 A5 5 0 0 1 14 19 H9", false),
         "redo" => ("M16 5 L20 9 L16 13 M20 9 H10 A5 5 0 0 0 10 19 H15", false),
@@ -468,6 +469,11 @@ impl Ui {
     }
     pub fn line(&self, a: Rect, radius: f32, c: Rgba) {
         unsafe { self.ctx.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: a.d2d(), radiusX: radius, radiusY: radius }, self.paint(c), 2.0, None) }
+    }
+    /// Everything but a rounded window: one very wide line, whose inner edge is that window.
+    pub fn around(&self, a: Rect, radius: f32, width: f32, c: Rgba) {
+        let radius = radius + width / 2.0;
+        unsafe { self.ctx.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: a.grow(width / 2.0).d2d(), radiusX: radius, radiusY: radius }, self.paint(c), width, None) }
     }
     pub fn segment(&self, a: [f32; 2], b: [f32; 2], width: f32, c: Rgba) {
         unsafe { self.ctx.DrawLine(Vector2 { X: a[0], Y: a[1] }, Vector2 { X: b[0], Y: b[1] }, self.paint(c), width, None) }

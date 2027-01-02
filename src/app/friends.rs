@@ -232,7 +232,42 @@ impl Friends {
     }
 }
 
+/// What a friend's code says about where to play, checked, for the game: address, Minecraft version, number of mods.
+pub(super) fn invite_for_game(code: &str) -> Option<(String, String, usize)> {
+    let i = Invite::read(code).ok()?;
+    Some((address(&i.a)?, i.mc, i.m.len() + i.x.len()))
+}
+
 impl App {
+    /// The code for an invite asked for in the game: the server it is on, else its open world or the server run for it.
+    pub(super) fn game_invite(&mut self, id: &str, on: Option<&str>) -> Option<String> {
+        let i = self.store.instances.iter().find(|i| i.id == id)?.clone();
+        let a = match on {
+            // A server on this PC is no use to a friend; the one started here has an address for them.
+            Some(a) if !a.starts_with("127.") && !a.starts_with("localhost") => address(a)?,
+            _ => {
+                let ready = self.friends.party.live.as_ref().filter(|l| l.id == id).and_then(|l| l.invite.as_ref()).map(|x| x.a.clone());
+                let hosted = || self.view(id).filter(|s| s.phase == ServerPhase::Running).and_then(|s| s.domain.or_else(|| lan_address().map(|ip| format!("{ip}:{}", s.port))));
+                // e4mc writes the address of a world opened to friends into the log.
+                let logged = || {
+                    let began = if self.playing_id == id { UNIX_EPOCH + Duration::from_secs(self.launch_started) } else { UNIX_EPOCH };
+                    let paths = [self.store.game_dir(id).join("logs").join("latest.log"), self.store.log_path(id)];
+                    let log = paths.into_iter().find(|p| p.metadata().and_then(|m| m.modified()).is_ok_and(|t| t >= began))?;
+                    let (mut at, mut last) = (0, None);
+                    loop {
+                        let before = at;
+                        last = new_domain(&log, &mut at).or(last);
+                        if at <= before {
+                            return last;
+                        }
+                    }
+                };
+                ready.or_else(hosted).or_else(logged)?
+            }
+        };
+        Some(Invite::of(&i, &self.place(&i).items(), a).code())
+    }
+
     /// The tab was opened: reads what it shows. Nothing runs until Start.
     pub(super) fn open_friends(&mut self, i: &Instance) {
         if self.friends.of != i.id {

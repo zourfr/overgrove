@@ -15,6 +15,10 @@ pub struct New {
     horizon_asked: bool,
     bedrock_asked: bool,
     horizon_at: usize,
+    /// "Overgrove client" was chosen.
+    client: bool,
+    /// The instance whose settings the new one takes.
+    pub(super) from: Option<String>,
     found: Option<Vec<Found>>,
 }
 impl New {
@@ -138,6 +142,25 @@ impl App {
         }
         picked
     }
+    /// "Copy settings from", under the name. Returns the room it took.
+    fn copy_from_row(&mut self, u: &mut Ui, x: f32, top: f32, iw: f32) -> f32 {
+        let all = self.settings_instances();
+        if all.is_empty() {
+            return 0.0;
+        }
+        let t = u.theme;
+        let at = self.fresh.from.as_ref().and_then(|f| all.iter().position(|a| a.0 == *f)).map_or(0, |p| p + 1);
+        let lw = u.measure("Copy settings from", 14.0, true).min(iw * 0.45);
+        u.text("Copy settings from", x, top + 12.0, lw + 2.0, 14.0, true, t.ink);
+        let names: Vec<String> = std::iter::once(crate::lang::t("None").into_owned()).chain(all.iter().map(|a| a.1.clone())).collect();
+        if let Some(n) = self.dropdown(u, "new from", r(x + lw + 14.0, top, iw - lw - 14.0, 42.0), "Copy settings from", &names, at) {
+            self.fresh.from = n.checked_sub(1).map(|n| all[n].0.clone());
+        }
+        if at > 0 {
+            return 54.0 + u.block("Keys, video, sound, language, servers and window. Overgrove fits them to the version you choose.", x, top + 46.0, iw, 12.5, false, t.soft);
+        }
+        50.0
+    }
     pub(super) fn new_sheet(&mut self, u: &mut Ui, x: f32, y: f32, iw: f32, foot: f32) {
         let t = u.theme;
         let bw = u.button_width("Bring one in", true, false);
@@ -145,11 +168,17 @@ impl App {
         if u.button("bring in", r(x + iw - bw, y + 4.0, bw, 44.0), Kind::Quiet, Some("import"), "Bring one in", "", true) {
             self.open(Sheet::Import);
         }
-        let mut bx = x - 2.0;
         let mut by = y + 58.0;
+        if self.loader != Loader::Bedrock {
+            by += self.copy_from_row(u, x, by, iw);
+        }
+        let mut bx = x - 2.0;
+        // All in one line: the room inside each one gives way before a second line does.
+        let words: f32 = Loader::ALL.iter().map(|l| u.measure(if *l == Loader::Vanilla { "No mods" } else { l.label() }, 15.0, true)).sum::<f32>() + u.measure("Bedrock", 15.0, true);
+        let pad = ((iw + 4.0 - words - 12.0) / 7.0).clamp(8.0, 24.0).floor();
         for l in Loader::ALL {
             let n = if l == Loader::Vanilla { "No mods" } else { l.label() };
-            let bw = u.measure(n, 15.0, true) + 24.0;
+            let bw = u.measure(n, 15.0, true) + pad;
             if bx + bw > x + iw + 2.0 {
                 bx = x - 2.0;
                 by += 44.0;
@@ -157,9 +186,9 @@ impl App {
             if self.choice(u, n, r(bx, by, bw, 38.0), self.loader == l) {
                 self.loader = l;
             }
-            bx += bw + 4.0;
+            bx += bw + 2.0;
         }
-        let bw = u.measure("Bedrock", 15.0, true) + 24.0;
+        let bw = u.measure("Bedrock", 15.0, true) + pad;
         if bx + bw > x + iw + 2.0 {
             bx = x - 2.0;
             by += 44.0;
@@ -200,11 +229,17 @@ impl App {
         }
         let mut fits = true;
         if let (true, Some(mc)) = (self.loader != Loader::Vanilla, self.version.clone()) {
-            fits = self.loader_box(u, r(x, y, iw, 42.0), mc);
+            // The client shares the line, which leaves the versions their room.
+            let client = self.loader == Loader::Fabric && mc == "26.4.1";
+            let half = (iw - 8.0) / 2.0;
+            fits = self.loader_box(u, r(x, y, if client { half } else { iw }, 42.0), mc);
+            if client && u.switch("new client", r(x + half + 8.0, y - 1.0, half + 12.0, 44.0), "Overgrove client", "", self.fresh.client) {
+                self.fresh.client ^= true;
+            }
             y += 50.0;
         }
         let now = self.version.clone();
-        if let Some(v) = self.version_list(u, x, y, iw, foot - 16.0, now.as_deref()) {
+        if let Some(v) = self.version_list(u, x, y, iw, foot - 10.0, now.as_deref()) {
             self.version = Some(v);
         }
         let ready = matches!(self.versions, Some(Ok(_))) && self.version.is_some() && fits;
@@ -231,11 +266,18 @@ impl App {
         } else {
             format!("{} {v}", self.loader.label())
         };
+        // Asked before anything is made: a running game's files are still changing.
+        let from = self.fresh.from.take().filter(|f| self.store.instances.iter().any(|i| i.id == *f)).filter(|f| !self.in_use(&f.clone()));
         match self.store.create(&name, &v, self.loader) {
             Ok(mut i) => {
                 i.biome = biome;
                 if self.fresh.at > 0 && self.fresh.of == Some((v, self.loader)) {
                     i.loader_version = self.fresh.of.as_ref().and_then(|k| self.fresh.loaders.get(k)).and_then(|l| l.as_ref().ok()).and_then(|l| l.get(self.fresh.at - 1)).map(|l| l.id.clone());
+                }
+                let of = from.as_ref().and_then(|f| self.store.instances.iter().find(|o| o.id == *f));
+                if let Some(of) = of {
+                    // Not Java or its arguments, which can stop another version from starting.
+                    (i.memory_mb, i.window, i.fullscreen) = (of.memory_mb, of.window, of.fullscreen);
                 }
                 if let Err(e) = self.store.save_instance(&i) {
                     self.say(e);
@@ -245,6 +287,13 @@ impl App {
                 }
                 self.sheet = None;
                 self.select(&i.id);
+                if std::mem::take(&mut self.fresh.client) && crate::client::fits(&i) {
+                    self.switch_client(&i.id, true);
+                }
+                if let Some(from) = from {
+                    let what = CopyWhat { keys: true, video: true, sound: true, other: true, servers: true, ..Default::default() };
+                    self.copy_job(&from, &i.id, &i.name, what);
+                }
             }
             Err(e) => self.say(e),
         }

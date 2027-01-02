@@ -9,57 +9,48 @@ import java.util.*;
 import net.minecraft.client.Camera;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.storage.LevelResource;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
 public final class Overgrove {
-    public static final int PINK = 0xFFFFC0F5, TEXT = 0xFFF2F0F4, MUTED = 0xFFA29DAA, PANEL = 0xE8141318, BACK = 0x90101014, LIT = 0xD0FFC0F5;
-    public static final int[] COLORS = {PINK, 0xFF8FD8FF, 0xFF9CEB9C, 0xFFFFD27A, 0xFFFF8F8F, 0xFFF2F0F4};
-    public static final String[] NAMES = {"FPS", "Keys", "Coordinates", "Zoom", "Waypoints", "Friends"};
-    public static final int FPS = 0, KEYS = 1, COORDS = 2, ZOOM = 3, WAYPOINTS = 4, FRIENDS = 5;
+    public static final int[] COLORS = {0xFFFFC0F5, 0xFF8FD8FF, 0xFF9CEB9C, 0xFFFFD27A, 0xFFFF8F8F, 0xFFF2F0F4};
 
     public static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("overgrove", "overgrove"));
     public static final KeyMapping ZOOM_KEY = key("Overgrove zoom", InputConstants.KEY_C);
     public static final KeyMapping POINT_KEY = key("Overgrove add waypoint", InputConstants.KEY_B);
     public static final KeyMapping MENU_KEY = key("Overgrove settings", InputConstants.KEY_RSHIFT);
+    public static final KeyMapping STREAMER_KEY = key("Overgrove streamer mode", InputConstants.KEY_F8);
+    public static final KeyMapping FREELOOK_KEY = key("Overgrove freelook", InputConstants.KEY_V);
+    public static final KeyMapping WATCH_KEY = key("Overgrove stopwatch", InputConstants.UNKNOWN.getValue());
+    public static final KeyMapping FRIENDS_KEY = key("Overgrove friends", InputConstants.KEY_O);
+    public static final KeyMapping EMOTE_KEY = key("Overgrove emotes", InputConstants.KEY_R);
+    /** The menu key is saved under its old name, so that a player's own choice of key stays; only this is shown. */
+    public static String keyLabel(String name) {
+        return name.equals("Overgrove settings") ? "Client" : name;
+    }
+
+    public static final KeyMapping[] KEYS = {ZOOM_KEY, POINT_KEY, MENU_KEY, STREAMER_KEY, WATCH_KEY, FREELOOK_KEY, FRIENDS_KEY, EMOTE_KEY};
 
     private static KeyMapping key(String name, int code) {
         return new KeyMapping(name, InputConstants.Type.KEYBOARD, code, CATEGORY);
     }
 
-    public static final boolean[] on = {true, true, true, true, true, true};
-    /** Where each piece sits, as a share of the free room. Zoom and waypoints have no piece. */
-    public static final float[][] at = new float[6][2];
-    /** Size of each piece as last drawn. */
-    public static final int[][] size = new int[6][2];
-
     static {
-        defaults();
-        load();
-    }
-
-    public static void defaults() {
-        float[][] d = {{0.01f, 0.01f}, {0.01f, 0.86f}, {0.01f, 0.1f}, {0, 0}, {0, 0}, {0.99f, 0.01f}};
-        for (int i = 0; i < 6; i++) {
-            on[i] = true;
-            at[i][0] = d[i][0];
-            at[i][1] = d[i][1];
-        }
+        Features.init();
     }
 
     // ---- files ----
 
-    private static Path file(String name) {
+    static Path file(String name) {
         return Minecraft.getInstance().gameDirectory.toPath().resolve("config").resolve(name);
     }
 
-    private static JsonObject read(String name, int max) {
+    static JsonObject read(String name, int max) {
         try {
             Path p = file(name);
             if (!Files.isRegularFile(p) || Files.size(p) > max) return null;
@@ -69,7 +60,7 @@ public final class Overgrove {
         }
     }
 
-    private static void write(String name, JsonObject o) {
+    static void write(String name, JsonObject o) {
         try {
             Path p = file(name), part = file(name + ".part");
             Files.createDirectories(p.getParent());
@@ -78,37 +69,6 @@ public final class Overgrove {
         } catch (IOException e) {
             System.err.println("[overgrove] could not save " + name + ": " + e);
         }
-    }
-
-    private static void load() {
-        JsonObject o = read("overgrove-client.json", 65536);
-        if (o == null) return;
-        for (int i = 0; i < 6; i++) {
-            try {
-                JsonObject f = o.getAsJsonObject(NAMES[i]);
-                on[i] = f.get("on").getAsBoolean();
-                at[i][0] = share(f.get("x").getAsFloat());
-                at[i][1] = share(f.get("y").getAsFloat());
-            } catch (Exception e) {
-                // a missing or odd entry keeps its default
-            }
-        }
-    }
-
-    public static float share(float v) {
-        return v >= 0 && v <= 1 ? v : v > 1 ? 1 : 0;
-    }
-
-    public static void save() {
-        JsonObject o = new JsonObject();
-        for (int i = 0; i < 6; i++) {
-            JsonObject f = new JsonObject();
-            f.addProperty("on", on[i]);
-            f.addProperty("x", at[i][0]);
-            f.addProperty("y", at[i][1]);
-            o.add(NAMES[i], f);
-        }
-        write("overgrove-client.json", o);
     }
 
     // ---- waypoints ----
@@ -218,7 +178,7 @@ public final class Overgrove {
         return b.toString();
     }
 
-    private static List<String> friends() {
+    static List<String> friends() {
         long now = System.currentTimeMillis();
         if (now - friendsRead >= 5000) {
             friendsRead = now;
@@ -249,12 +209,13 @@ public final class Overgrove {
 
     // ---- zoom ----
 
-    private static float strength = 3, factor = 1;
+    private static final Features.F zoom = Features.get("zoom"), waypoints = Features.get("waypoints"), streamer = Features.get("streamer");
+    private static float factor = 1, strength = 3;
     private static long zoomAt;
 
     public static boolean zooming() {
         Minecraft mc = Minecraft.getInstance();
-        return on[ZOOM] && mc.level != null && mc.gui.screen() == null && ZOOM_KEY.isDown();
+        return zoom.on && mc.level != null && mc.gui.screen() == null && ZOOM_KEY.isDown();
     }
 
     /** Called once a frame with the camera's own field of view. */
@@ -263,7 +224,7 @@ public final class Overgrove {
         float dt = Math.min((now - zoomAt) / 1e9f, 0.1f);
         zoomAt = now;
         boolean z = zooming();
-        if (!z) strength = 3;
+        if (!z) strength = Features.number(zoom, "strength", 3, 1.5f, 12);
         float target = z ? 1 / strength : 1;
         factor += (target - factor) * (1 - (float) Math.exp(-14 * dt));
         if (Math.abs(target - factor) < 0.001f) factor = target;
@@ -278,139 +239,113 @@ public final class Overgrove {
         if (by != 0) strength = Math.clamp(strength * (by > 0 ? 1.2f : 1 / 1.2f), 1.5f, 12);
     }
 
-    // ---- keys ----
+    private static final Component hidden = Component.literal("Player");
+    private static final Features.F potions = Features.get("potions");
+
+    /** What to call other players while streaming, else null. */
+    public static Component hiddenName() {
+        return Features.streamer ? hidden : null;
+    }
+
+    /** Our own list of effects takes the place of Minecraft's icons. */
+    public static boolean hidesEffects() {
+        return potions.on;
+    }
+
+    // ---- keys and servers ----
+
+    private static String address, message, brand;
 
     public static void tick() {
         Minecraft mc = Minecraft.getInstance();
         // an old world must not be kept in memory after leaving it
         if (mc.level == null) worldLevel = null;
+        server(mc);
+        Menus.tick(mc);
+        Extras.tick(mc);
+        Tools.tick(mc);
+        Lights.tick(mc);
+        Card.tick(mc);
+        Friends.tick(mc);
+        while (FRIENDS_KEY.consumeClick()) if (mc.gui.screen() == null) Friends.open(null);
+        Emotes.tick(mc);
         while (MENU_KEY.consumeClick()) if (mc.gui.screen() == null) mc.gui.setScreen(new Settings());
         while (POINT_KEY.consumeClick()) {
-            if (on[WAYPOINTS] && mc.gui.screen() == null && mc.player != null) mc.gui.setScreen(new NewPoint());
+            if (waypoints.on && mc.gui.screen() == null && mc.player != null) mc.gui.setScreen(new NewPoint());
+        }
+        while (STREAMER_KEY.consumeClick()) {
+            Features.set(streamer, "on", !streamer.userOn);
+            Features.save();
+            if (mc.player != null) say(mc, streamer.on ? T.t("Streamer mode is on") : T.t("Streamer mode is off"));
+        }
+        while (WATCH_KEY.consumeClick()) Hud.watch();
+    }
+
+    public static void clicked(InputConstants.Key key) {
+        try {
+            Features.F cps = Features.get("cps");
+            if (cps.on) Hud.click(key);
+        } catch (Exception e) {
+            Features.fail(Features.get("cps"), e);
+        }
+    }
+
+    static void say(Minecraft mc, String s) {
+        mc.gui.hud.getChat().addClientSystemMessage(Component.literal("\u00a7d" + s));
+    }
+
+    private static void server(Minecraft mc) {
+        try {
+            // the server keeps counting while the game reconfigures and has no world for a moment
+            if (mc.level == null && mc.getConnection() != null) return;
+            ServerData s = mc.level == null || mc.getSingleplayerServer() != null ? null : mc.getCurrentServer();
+            String now = mc.level == null || mc.getSingleplayerServer() != null ? null : s == null ? "other" : s.ip;
+            if (!Objects.equals(now, address)) {
+                address = now;
+                brand = null;
+                message = Features.join(now == null ? null : Rules.host(now));
+            }
+            // the brand comes a little after the address
+            if (address != null && mc.getConnection() != null && mc.getConnection().serverBrand() != null
+                && !mc.getConnection().serverBrand().equals(brand)) {
+                String more = Features.brand(brand = mc.getConnection().serverBrand());
+                if (more != null) message = more;
+            }
+            if (message != null && mc.player != null) {
+                say(mc, message);
+                message = null;
+            }
+        } catch (Exception e) {
+            if (!failed) System.err.println("[overgrove] server rules: " + e);
+            failed = true;
         }
     }
 
     // ---- drawing ----
 
-    private static int fps = -1, px, py, pz, facing = -1;
-    private static String fpsText = "", coordText = "";
     private static final Matrix4f matrix = new Matrix4f();
     private static final Vector4f clip = new Vector4f();
-    private static final String[] WAYS = {"South", "West", "North", "East"};
     private static boolean failed;
 
     public static void hud(GuiGraphicsExtractor g, boolean hidden) {
         Minecraft mc = Minecraft.getInstance();
-        if (hidden || mc.player == null || mc.level == null || mc.debugEntries.isOverlayVisible() || mc.gui.screen() instanceof Settings) return;
-        try {
-            if (on[WAYPOINTS]) markers(g, mc);
-            pieces(g, mc, false);
-        } catch (Exception e) {
-            if (!failed) System.err.println("[overgrove] drawing failed: " + e);
-            failed = true;
-        }
-    }
-
-    /** Draws the movable pieces; the settings screen also shows empty ones so they can be placed. */
-    static void pieces(GuiGraphicsExtractor g, Minecraft mc, boolean editing) {
-        Font font = mc.font;
-        LocalPlayer p = mc.player;
-        if (on[FPS]) {
-            int now = mc.getFps();
-            if (now != fps) {
-                fps = now;
-                fpsText = now + " FPS";
-            }
-            line(g, font, FPS, fpsText);
-        }
-        if (on[COORDS] && p != null && (editing || !mc.showOnlyReducedInfo())) {
-            int x = p.getBlockX(), y = p.getBlockY(), z = p.getBlockZ();
-            int f = Math.floorMod(Math.round(p.getYRot() / 90), 4);
-            if (mc.showOnlyReducedInfo()) {
-                line(g, font, COORDS, "Coordinates are off here");
-            } else {
-                if (x != px || y != py || z != pz || f != facing) {
-                    px = x;
-                    py = y;
-                    pz = z;
-                    facing = f;
-                    coordText = x + "  " + y + "  " + z + "   " + WAYS[f];
-                }
-                line(g, font, COORDS, coordText);
+        if (hidden || mc.player == null || mc.level == null || mc.debugEntries.isOverlayVisible()
+            || mc.gui.screen() instanceof Editor
+            // the pause panel covers them, and they would shine through it
+            || Menus.owns(mc.gui.screen())) return;
+        if (waypoints.on) {
+            try {
+                markers(g, mc);
+            } catch (Exception e) {
+                Features.fail(waypoints, e);
             }
         }
-        if (on[KEYS]) keys(g, mc);
-        if (on[FRIENDS]) {
-            List<String> list = friends();
-            if (!list.isEmpty() || editing) {
-                String title = list.isEmpty() ? "No friends online" : "Friends online";
-                int w = font.width(title);
-                for (int i = 0; i < list.size(); i++) w = Math.max(w, font.width(list.get(i)));
-                int h = 14 + 10 * list.size();
-                place(g, FRIENDS, w + 8, h);
-                int x = x(g, FRIENDS), y = y(g, FRIENDS);
-                box(g, x, y, w + 8, h, BACK);
-                g.text(font, title, x + 4, y + 3, PINK);
-                for (int i = 0; i < list.size(); i++) g.text(font, list.get(i), x + 4, y + 14 + 10 * i, TEXT);
-            }
+        Hud.draw(g, mc, false);
+        // over a screen it is drawn by the screen, on top of it
+        if (mc.gui.screen() == null) {
+            Shot.draw(g);
+            Tools.cards(g);
         }
-    }
-
-    private static void keys(GuiGraphicsExtractor g, Minecraft mc) {
-        place(g, KEYS, 64, 70);
-        int x = x(g, KEYS), y = y(g, KEYS);
-        var o = mc.options;
-        cap(g, mc.font, o.keyUp, x + 22, y, 20);
-        cap(g, mc.font, o.keyLeft, x, y + 18, 20);
-        cap(g, mc.font, o.keyDown, x + 22, y + 18, 20);
-        cap(g, mc.font, o.keyRight, x + 44, y + 18, 20);
-        cap(g, mc.font, o.keyAttack, x, y + 36, 31);
-        cap(g, mc.font, o.keyUse, x + 33, y + 36, 31);
-        cap(g, mc.font, o.keyJump, x, y + 54, 64);
-    }
-
-    private static final Map<String, String[]> capText = new HashMap<>();
-
-    private static void cap(GuiGraphicsExtractor g, Font font, KeyMapping key, int x, int y, int w) {
-        // keyed by the bound key, so a rebind or a language change makes a new entry
-        String bound = key.saveString() + w;
-        String[] text = capText.get(bound);
-        if (text == null) {
-            String s = key.getTranslatedKeyMessage().getString()
-                .replace("Left Button", "LMB").replace("Right Button", "RMB").replace("Middle Button", "MMB");
-            capText.put(bound, text = new String[] {font.plainSubstrByWidth(s, w - 2)});
-        }
-        boolean down = key.isDown();
-        box(g, x, y, w, 16, down ? LIT : BACK);
-        g.text(font, text[0], x + (w - font.width(text[0])) / 2, y + 4, down ? 0xFF1A1420 : TEXT, false);
-    }
-
-    private static void line(GuiGraphicsExtractor g, Font font, int piece, String s) {
-        int w = font.width(s) + 8;
-        place(g, piece, w, 14);
-        int x = x(g, piece), y = y(g, piece);
-        box(g, x, y, w, 14, BACK);
-        g.text(font, s, x + 4, y + 3, TEXT);
-    }
-
-    private static void place(GuiGraphicsExtractor g, int piece, int w, int h) {
-        size[piece][0] = w;
-        size[piece][1] = h;
-    }
-
-    static int x(GuiGraphicsExtractor g, int piece) {
-        return Math.round(at[piece][0] * Math.max(0, g.guiWidth() - size[piece][0]));
-    }
-
-    static int y(GuiGraphicsExtractor g, int piece) {
-        return Math.round(at[piece][1] * Math.max(0, g.guiHeight() - size[piece][1]));
-    }
-
-    /** A flat box with its corner pixels left out, which reads as rounded. */
-    static void box(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
-        g.fill(x + 1, y, x + w - 1, y + 1, color);
-        g.fill(x, y + 1, x + w, y + h - 1, color);
-        g.fill(x + 1, y + h - 1, x + w - 1, y + h, color);
     }
 
     private static void markers(GuiGraphicsExtractor g, Minecraft mc) {
@@ -438,12 +373,15 @@ public final class Overgrove {
             }
             int sx = Math.clamp(Math.round((nx + 1) / 2 * w), 8, Math.max(8, w - 8));
             int sy = Math.clamp(Math.round((1 - ny) / 2 * h), 8, Math.max(8, h - 20));
-            String label = p.label((int) Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz)));
-            int tw = mc.font.width(label);
+            int metres = (int) Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz));
+            // a waypoint's name can give away a place or a person
+            String label = Features.streamer ? metres + " m" : p.label(metres);
+            var font = Fonts.hud(1);
+            int tw = font.width(label);
             int tx = Math.clamp(sx - tw / 2, 3, Math.max(3, w - tw - 3));
-            box(g, sx - 3, sy - 3, 6, 6, COLORS[p.color]);
-            box(g, tx - 3, sy + 5, tw + 6, 12, BACK);
-            g.text(mc.font, label, tx, sy + 7, TEXT);
+            Ui.round(g, sx - 3, sy - 3, 6, 6, 2, COLORS[p.color]);
+            Ui.round(g, tx - 3, sy + 5, tw + 6, 12, 2, Ui.alpha(Ui.hud(), 0.7f));
+            g.text(font, label, tx, sy + 7, Ui.theme.text());
         }
     }
 }

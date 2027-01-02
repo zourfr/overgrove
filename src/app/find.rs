@@ -23,6 +23,10 @@ enum Act {
     Copy,
     Bedrock,
     AddOns,
+    News,
+    Tour,
+    CopyFrom,
+    Compare,
 }
 
 #[derive(Clone)]
@@ -35,6 +39,8 @@ enum Go {
     /// A label in the chosen instance's options: the Java page or the general one.
     Instance(bool, &'static str),
     InstanceTab(Tab),
+    /// The Client tab, on its mod packs.
+    Packs,
     Act(Act),
     Open(String),
     World(String, String),
@@ -76,6 +82,13 @@ const TABLE: &[(&str, &str, Go)] = &[
     ("Show in Discord", "rich presence status", Go::Setting(Part::Overgrove, "Show in Discord")),
     ("Overgrove's files", "data folder logs backups", Go::Setting(Part::Overgrove, "Overgrove's files")),
     ("About Overgrove", "version source privacy licence", Go::Setting(Part::About, "Overgrove")),
+    ("What's new", "update changes release notes news version", Go::Act(Act::News)),
+    ("Take the tour", "help guide start tutorial introduction", Go::Act(Act::Tour)),
+    ("Host a world in turns", "shared world friends take turns onedrive hosting", Go::InstanceTab(Tab::Worlds)),
+    ("World doctor", "check repair damaged broken corrupt world", Go::InstanceTab(Tab::Worlds)),
+    ("Cloud backups", "backup copy onedrive dropbox folder save worlds", Go::Setting(Part::Overgrove, "Copy world backups to a cloud folder")),
+    ("Overgrove client", "hud coordinates zoom waypoints mod features", Go::InstanceTab(Tab::Client)),
+    ("Mod packs", "sodium performance animations textures survival inventory builder litematica", Go::Packs),
     ("Offline profile", "local account username", Go::Accounts("Offline profile")),
     ("Instance name", "rename", Go::Instance(false, "Name")),
     ("Instance group", "folder category sort", Go::Instance(false, "Group")),
@@ -94,7 +107,7 @@ const TABLE: &[(&str, &str, Go)] = &[
     ("Game log", "crash error fix problems console", Go::InstanceTab(Tab::Log)),
     ("Minecraft Bedrock", "windows pocket mcpe add-ons addons mcpack mcaddon mcworld edition", Go::Act(Act::Bedrock)),
     ("Find add-ons", "bedrock curseforge mcaddon mcpack download", Go::Act(Act::AddOns)),
-    ("New instance", "create add install", Go::Act(Act::NewInstance)),
+    ("New instance", "create add install copy settings new instance same settings", Go::Act(Act::NewInstance)),
     ("Bring in an instance", "import mrpack zip modpack other launcher", Go::Act(Act::Import)),
     ("Add an account", "sign in log in microsoft login", Go::Act(Act::AddAccount)),
     ("Add a server", "multiplayer ip address", Go::Act(Act::AddServer)),
@@ -107,7 +120,9 @@ const TABLE: &[(&str, &str, Go)] = &[
     ("Optimize", "fps performance boost faster lag sodium", Go::Act(Act::Optimize)),
     ("Report a problem", "bug feedback help issue", Go::Act(Act::Report)),
     ("Your time in Minecraft", "playtime stats recap hours", Go::Act(Act::Recap)),
-    ("Copy to another instance", "transfer worlds key bindings controls settings servers", Go::Act(Act::Copy)),
+    ("Copy to another instance", "transfer worlds key bindings controls copy settings servers", Go::Act(Act::Copy)),
+    ("Copy from another instance", "copy settings import keys options", Go::Act(Act::CopyFrom)),
+    ("Compare settings", "difference diff two instances options keys", Go::Act(Act::Compare)),
     ("Photo mode", "picture pose screenshot wallpaper", Go::Act(Act::Photo)),
 ];
 
@@ -167,7 +182,7 @@ fn item(group: usize, title: &str, sub: String, more: &str, go: Go) -> Item {
 
 fn group_of(go: &Go) -> usize {
     match go {
-        Go::Page(_) | Go::InstanceTab(_) => 2,
+        Go::Page(_) | Go::InstanceTab(_) | Go::Packs => 2,
         Go::Act(_) => 4,
         _ => 3,
     }
@@ -262,17 +277,22 @@ impl App {
         let bedrock = self.bedrock_now().is_some();
         for (title, more, go) in TABLE {
             let sub = match go {
-                Go::InstanceTab(_) | Go::Instance(..) | Go::Act(Act::Folder | Act::Repair | Act::Optimize | Act::Copy) => chosen.clone().unwrap_or_default(),
+                Go::InstanceTab(_) | Go::Packs | Go::Instance(..) | Go::Act(Act::Folder | Act::Repair | Act::Optimize | Act::Copy | Act::CopyFrom | Act::Compare) => chosen.clone().unwrap_or_default(),
                 _ => String::new(),
             };
             // What belongs to an instance needs one.
-            if chosen.is_none() && matches!(go, Go::InstanceTab(_) | Go::Instance(..) | Go::Act(Act::Folder | Act::Repair | Act::Optimize | Act::Copy)) {
+            if chosen.is_none() && matches!(go, Go::InstanceTab(_) | Go::Packs | Go::Instance(..) | Go::Act(Act::Folder | Act::Repair | Act::Optimize | Act::Copy | Act::CopyFrom | Act::Compare)) {
+                continue;
+            }
+            // The client's tab is only there for some instances.
+            if matches!(go, Go::InstanceTab(Tab::Client)) && !self.current().is_some_and(crate::client::fits) {
                 continue;
             }
             let fits = match go {
                 Go::InstanceTab(t) => super::bedrock::has_tab(*t),
                 Go::Instance(_, words) => matches!(*words, "Name" | "Group"),
-                Go::Act(Act::Repair | Act::Optimize | Act::Copy) => false,
+                Go::Packs => false,
+                Go::Act(Act::Repair | Act::Optimize | Act::Copy | Act::CopyFrom | Act::Compare) => false,
                 _ => true,
             };
             if bedrock && !fits {
@@ -296,11 +316,7 @@ impl App {
         );
     }
 
-    pub(super) fn find_button(&mut self, u: &mut Ui, b: Rect, tabs_end: f32) {
-        // A narrow window has no room beside the tabs; Ctrl+K still works.
-        if b.x < tabs_end + 8.0 {
-            return;
-        }
+    pub(super) fn find_button(&mut self, u: &mut Ui, b: Rect) {
         u.panel(b, 16.0);
         if u.button("find", b.grow(-4.0), Kind::Ghost, Some("search"), "", "Find anything (Ctrl+K)", true) {
             self.open_find();
@@ -309,7 +325,8 @@ impl App {
 
     /// Before the pages are drawn: Ctrl+K, and keeping input from them while the box is open.
     pub(super) fn find_hold(&mut self, u: &mut Ui) -> Option<Held> {
-        if self.welcome.is_none() && u.keys.contains(&Key::Find) {
+        let touring = self.notes.tour.is_some();
+        if self.welcome.is_none() && !touring && u.keys.contains(&Key::Find) {
             u.keys.retain(|k| *k != Key::Find);
             if self.finder.take().is_none() {
                 self.open_find();
@@ -317,7 +334,7 @@ impl App {
                 u.focus = None;
             }
         }
-        self.finder.is_some().then(|| Held {
+        (self.finder.is_some() || touring).then(|| Held {
             keys: std::mem::take(&mut u.keys),
             asked: std::mem::take(&mut u.asked),
             typed: std::mem::take(&mut u.typed),
@@ -456,7 +473,8 @@ impl App {
             let has = matches!(go, Go::Open(_) | Go::World(..));
             run = Some((go, second && has));
         }
-        leave |= u.click.is_some_and(|began| !p.has(began) && !p.has(u.mouse));
+        // The click that opened the box was outside it.
+        leave |= !fresh && u.click.is_some_and(|began| !p.has(began) && !p.has(u.mouse));
         // Nothing drawn after this may act on the same input.
         u.keys.clear();
         if leave || run.is_some() {
@@ -493,6 +511,10 @@ impl App {
                 u.mark = Some(Mark { words, left: 2.0 });
             }
             Go::InstanceTab(tab) => self.show_instance(u, chosen.map(|i| i.id), tab),
+            Go::Packs => {
+                self.client.category = crate::client::features().categories.len() + 1;
+                self.show_instance(u, chosen.map(|i| i.id), Tab::Client);
+            }
             Go::Open(of) if second => self.start(&of, None),
             Go::Open(of) => self.show_instance(u, Some(of), Tab::Content),
             Go::World(of, world) if second => {
@@ -516,18 +538,22 @@ impl App {
                     self.save();
                 }
                 (Act::Report, _) => self.report(None),
+                (Act::News, _) => self.open(Sheet::News),
+                (Act::Tour, _) => self.start_tour(),
                 (Act::Recap, _) => self.open(Sheet::Recap),
                 (Act::Photo, _) => self.open_photo(),
                 (Act::Folder, Some(i)) => self.folder(&i.id),
                 (Act::Repair, Some(i)) => self.repair(&i),
                 (Act::Optimize, Some(_)) => self.open(Sheet::Optimize),
                 (Act::Copy, Some(i)) => self.open_copy(&i.id),
+                (Act::CopyFrom, Some(i)) => self.open_copy_from(&i.id),
+                (Act::Compare, Some(i)) => self.open_compare(&i.id, None),
                 _ => {}
             },
         }
     }
 
-    fn show_instance(&mut self, u: &mut Ui, of: Option<String>, tab: Tab) {
+    pub(super) fn show_instance(&mut self, u: &mut Ui, of: Option<String>, tab: Tab) {
         let Some(of) = of else { return };
         self.select(&of);
         self.go(Page::Instances);
@@ -573,7 +599,7 @@ mod tests {
 
     #[test]
     fn every_setting_in_the_table_is_on_its_page() {
-        let (settings, options) = (include_str!("settings.rs"), include_str!("manage.rs"));
+        let (settings, options) = (concat!(include_str!("settings.rs"), include_str!("cloud.rs")), include_str!("manage.rs"));
         for (title, _, go) in TABLE {
             let (page, words) = match go {
                 Go::Setting(_, w) | Go::Accounts(w) => (settings, w),

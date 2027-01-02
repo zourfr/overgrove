@@ -230,7 +230,7 @@ impl App {
             Some(s) => {
                 let own = Path::new(&s.key).is_absolute();
                 let Some(i) = tex::skin(&self.tex_dir, &s.key) else { return };
-                (i, s.slim, if own { s.name.clone() } else { format!("My {}", s.name) }, own.then(|| PathBuf::from(&s.key)))
+                (i, s.slim, if own { s.name.clone() } else { tf!("My {0}", s.name) }, own.then(|| PathBuf::from(&s.key)))
             }
             None => (blank(), false, "My skin".into(), None),
         };

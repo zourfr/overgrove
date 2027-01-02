@@ -293,7 +293,7 @@ impl App {
         u.named(k, name);
         if Path::new(skin).is_absolute() && !self.accounts.full() || key.starts_with("outfit ") && !self.accounts.full() {
             u.icon("lock", b.x + 10.0, b.y + 10.0, 18.0, t.soft);
-            u.named(k, &format!("{name}. {LOCKED}"));
+            u.named(k, &format!("{name}. {}", crate::lang::t(LOCKED)));
         }
         u.focus_ring(k, b.grow(-3.0), 15.0);
         let mut gone = false;

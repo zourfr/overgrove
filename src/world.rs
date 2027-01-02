@@ -251,6 +251,7 @@ enum Kind {
     Campfire,
     Chest,
     Pot,
+    Cake,
 }
 struct Block {
     kind: Kind,
@@ -1017,7 +1018,7 @@ fn build(w: &mut World, near: [i32; 2], size: [i32; 2], blocks: &[([i32; 3], &st
                 "post" => w.id("oak_planks_post", Kind::Post, "oak_planks", ""),
                 "cobweb" => w.id("cobweb", Kind::Cross, "", ""),
                 "jack" => w.id("jack_o_lantern", Kind::Cube, "pumpkin_top", "pumpkin_top"),
-                "cake" => w.id("cake_side", Kind::Cube, "cake_top", "cake_bottom"),
+                "cake" => w.id("cake_side", Kind::Cake, "cake_top", ""),
                 _ => palette_block(w, block),
             };
             w.set(x + dx, y + dy, z + dz, id);
@@ -1280,6 +1281,7 @@ pub fn island_with_edits(biome: &str, edits: &[IslandEdit], replace: bool, tiles
                         m.cuboid(o, [1.0, 0.0, 1.0], [15.0, 14.0, 15.0], tile(id, 0), [1, 1, 14, 14], [1, 1, 14, 14]);
                         m.cuboid(o, [7.0, 7.0, 15.0], [9.0, 11.0, 16.0], tile(id, 0), [7, 5, 2, 4], [7, 5, 2, 1]);
                     }
+                    Kind::Cake => m.boxed(o, [1.0, 0.0, 1.0], [15.0, 8.0, 15.0], (tile(id, 2), [1, 8, 14, 8]), (tile(id, 0), [1, 1, 14, 14])),
                     Kind::Pot => {
                         m.cuboid(o, [5.0, 0.0, 5.0], [11.0, 6.0, 11.0], tile(id, 2), [5, 10, 6, 6], [5, 5, 6, 6]);
                     }
@@ -1476,6 +1478,17 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_new_year_cake_has_a_top_and_no_snow_over_it() {
+        for biome in ["forest", "cherry", "desert", "reef", "deep", "snow"] {
+            let mut w = generate(biome);
+            dress(&mut w, biome, "033");
+            let at = (-R..=R).flat_map(|x| (-R..=R).flat_map(move |z| (LOW..HIGH).map(move |y| [x, y, z]))).find(|&[x, y, z]| w.kind(x, y, z) == Some(Kind::Cake));
+            let [x, y, z] = at.unwrap_or_else(|| panic!("{biome}: no cake"));
+            assert_eq!(w.at(x, y + 1, z), 0, "{biome}: something floats over the cake");
         }
     }
 

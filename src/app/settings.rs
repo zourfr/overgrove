@@ -593,6 +593,13 @@ impl App {
         if u.button("source", r(x + half + 8.0, y, half, 46.0), Kind::Quiet, None, "Source code", "", public) {
             win::browse(&format!("https://github.com/{}", config::REPOSITORY));
         }
+        y += 54.0;
+        if u.button("whats new", r(x, y, half, 46.0), Kind::Quiet, Some("news"), "What's new", "", true) {
+            self.open(Sheet::News);
+        }
+        if u.button("start tour", r(x + half + 8.0, y, half, 46.0), Kind::Quiet, None, "Take the tour", "", true) {
+            self.start_tour();
+        }
         y += 66.0;
         for (head, words) in PRIVACY {
             u.text(head, x, y, iw, 15.0, true, t.ink);

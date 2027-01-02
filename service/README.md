@@ -12,6 +12,6 @@ In this folder, with a free Cloudflare account:
 2. `npx wrangler d1 create overgrove-friends`, then put the id it prints into `wrangler.jsonc`
 3. `npx wrangler d1 execute overgrove-friends --remote --file schema.sql`
 4. `npx wrangler deploy`
-5. On GitHub: Settings, Secrets and variables, Actions, Variables: add `OVERGROVE_FRIENDS` with the address it prints, ending in `/`
+5. On GitHub: Settings, Secrets and variables, Actions, Secrets: add `OVERGROVE_FRIENDS` with the address it prints, ending in `/`
 
 The free plan has 100,000 requests and 100,000 database writes a day. Each player who is online asks every 90 seconds (`NEXT` in `worker.mjs`), so that is about 2,500 hours of players a day. Beyond it, friends lists stop until midnight UTC; nothing else in Overgrove depends on them.

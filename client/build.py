@@ -5,7 +5,8 @@ here = pathlib.Path(__file__).resolve().parent
 game = pathlib.Path(os.environ.get("OVERGROVE_HOME") or pathlib.Path(os.environ["APPDATA"]) / "Overgrove")
 javac = os.environ.get("JAVAC") or str(game / "java/java-runtime-epsilon/bin/javac.exe")
 libs = game / "libraries"
-cp = [game / "versions/26.4.1/26.4.1.jar", *sorted(libs.rglob("*.jar"))]
+# the folder also holds older games' LWJGL, which would be found first and is not what 26.4.1 runs with
+cp = [game / "versions/26.4.1/26.4.1.jar", *(p for p in sorted(libs.rglob("*.jar")) if not ("lwjgl" in p.name and "-3.3." in p.name))]
 sources = sorted((here / "src").rglob("*.java"))
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -20,6 +21,15 @@ with tempfile.TemporaryDirectory() as tmp:
     files = {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*.class")}
     for name in ("fabric.mod.json", "overgrove.mixins.json"):
         files[name] = (here / name).read_bytes().replace(b"\r\n", b"\n")
+    for name in ("features.json", "rules.json"):
+        files["assets/overgrove/" + name] = (here / name).read_bytes().replace(b"\r\n", b"\n")
+    for p in (here / "assets").iterdir():
+        files["assets/overgrove/" + p.name] = p.read_bytes()
+
+fonts = here.parent / "assets/fonts"
+for face in ("regular", "semibold"):
+    files[f"assets/overgrove/font/inter-{face}.ttf"] = (fonts / f"Inter-{face.title() if face == 'regular' else 'SemiBold'}.ttf").read_bytes()
+files["assets/overgrove/font/inter-license.txt"] = (fonts / "Inter-LICENSE.txt").read_bytes().replace(b"\r\n", b"\n")
 
 jar = here / "overgrove-client.jar"
 with zipfile.ZipFile(jar, "w") as z:

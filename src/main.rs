@@ -16,6 +16,7 @@ mod math;
 mod modrinth;
 mod modset;
 mod net;
+mod packs;
 mod party;
 mod report;
 mod rest;
@@ -181,6 +182,8 @@ extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                     VK_BACK => Key::Back,
                     VK_DELETE => Key::Delete,
                     VK_V if held(VK_CONTROL) => Key::Paste,
+                    // Held down, the key repeats, and every repeat would close or open the box again.
+                    VK_K if held(VK_CONTROL) && l.0 & 1 << 30 != 0 => return LRESULT(0),
                     VK_K if held(VK_CONTROL) => Key::Find,
                     VK_UP => Key::Up,
                     VK_DOWN => Key::Down,
@@ -620,7 +623,11 @@ impl Script {
             ("photo", v) => app.photo_script(v),
             ("wheel", v) => input(|i| i.wheel += v.parse().unwrap_or(0.0)),
             ("type", v) => input(|i| i.keys.extend(v.chars().map(Key::Char))),
+            ("find", _) => input(|i| i.keys.push(Key::Find)),
             ("enter", _) => input(|i| i.keys.push(Key::Enter)),
+            ("left", _) => input(|i| i.keys.push(Key::Left)),
+            ("right", _) => input(|i| i.keys.push(Key::Right)),
+            ("esc", _) => input(|i| i.keys.push(Key::Escape)),
             ("rub", v) => input(|i| i.keys.extend((0..v.parse().unwrap_or(1)).map(|_| Key::Back))),
             ("idle", v) => self.idle = v.parse().unwrap_or(0.0),
             ("min" | "back", _) => {

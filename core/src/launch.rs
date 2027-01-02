@@ -507,6 +507,30 @@ fn own_java(chosen: &str) -> Result<PathBuf, String> {
     found.ok_or_else(|| format!("There's no Java at {chosen}. Change or clear the Java path for this instance."))
 }
 
+/// The version a Java the player chose says it is, or 0.
+fn java_major(java: &Path) -> u32 {
+    let release = java.parent().and_then(Path::parent).map(|home| fs::read_to_string(home.join("release")).unwrap_or_default()).unwrap_or_default();
+    let version = release.lines().find_map(|l| l.strip_prefix("JAVA_VERSION=\"")).unwrap_or_default();
+    version.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0)
+}
+
+/// Distant Horizons, which the "Far view" mod pack brings, stutters with the usual garbage collector.
+/// With that pack on, Java 21 or newer uses ZGC, unless the player chose a collector.
+fn smooth_collector(args: &mut Vec<String>, own: &[String], major: u32, packs: &Path) {
+    let collector = |a: &String| (a.starts_with("-XX:+Use") || a.starts_with("-XX:-Use")) && a.ends_with("GC");
+    if major < 21 || own.iter().any(collector) {
+        return;
+    }
+    let Ok(state) = fs::read(packs).map(|b| serde_json::from_slice::<serde_json::Value>(&b).unwrap_or_default()) else { return };
+    let listed = |key: &str, what: &str| state[key].as_array().is_some_and(|a| a.iter().any(|v| v == what));
+    // The pack is on, and its mod was not switched off alone.
+    if listed("on", "far") && !listed("alone", "uCdwusMi") {
+        // Two collectors at once stop Java, so Mojang's choice goes.
+        args.retain(|a| !collector(a));
+        args.push("-XX:+UseZGC".into());
+    }
+}
+
 /// Splits extra Java arguments like a command line. Only options are allowed: anything
 /// else would replace the game's starting point and could drop --demo.
 fn java_options(line: &str) -> Result<Vec<String>, String> {
@@ -1089,8 +1113,14 @@ fn prepare(s: &Shared, root: &Path, instance: &Instance, memory_mb: u32, who: &P
     if let Some((argument, file)) = log_config {
         args.push(argument.replace("${path}", &path(&file)));
     }
+    let own = java_options(&instance.jvm_args)?;
+    let major = match &custom {
+        Some(java) => java_major(java),
+        None => version.java_version.as_ref().map_or(0, |j| j.major),
+    };
+    smooth_collector(&mut args, &own, major, &root.join("instances").join(&instance.id).join("packs.json"));
     // After ours, so the player's choices win.
-    args.extend(java_options(&instance.jvm_args)?);
+    args.extend(own);
     args.push(version.main_class.clone().ok_or("This version has no starting point.")?);
     let mut game_args = match &version.minecraft_arguments {
         Some(old) => old.split_whitespace().map(String::from).collect(),
@@ -1336,6 +1366,25 @@ fn play(s: &Shared, ready: Ready, who: &Player) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn far_view_gets_zgc() {
+        let dir = std::env::temp_dir().join(format!("overgrove-gc-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let packs = dir.join("packs.json");
+        fs::write(&packs, r#"{"on":["far"]}"#).unwrap();
+        let run = |own: &[&str], major| {
+            let mut args = vec!["-XX:+UseG1GC".to_string()];
+            smooth_collector(&mut args, &own.iter().map(|s| s.to_string()).collect::<Vec<_>>(), major, &packs);
+            args
+        };
+        assert_eq!(run(&[], 21), ["-XX:+UseZGC"]);
+        assert_eq!(run(&[], 17), ["-XX:+UseG1GC"]);
+        assert_eq!(run(&["-XX:+UseShenandoahGC"], 25), ["-XX:+UseG1GC"]);
+        fs::write(&packs, r#"{"on":["fps"]}"#).unwrap();
+        assert_eq!(run(&[], 21), ["-XX:+UseG1GC"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_step_further_along_keeps_its_line() {

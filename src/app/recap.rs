@@ -223,7 +223,7 @@ impl App {
         let n = thousands(big as u32);
         let nw = u.measure(&n, 64.0, true);
         u.text(&n, x - 3.0, y + 24.0, nw + 8.0, 64.0, true, ink);
-        u.text(if big == 1 { unit.to_string() } else { format!("{unit}s") }.as_str(), x + nw + 8.0, y + 60.5, 120.0, 20.0, true, ink);
+        u.text(match (unit, big == 1) { (_, true) => unit, ("hour", _) => "hours", _ => "minutes" }, x + nw + 8.0, y + 60.5, 120.0, 20.0, true, ink);
 
         // The favourite, as the block it wears on Home.
         if let Some((i, s)) = sum.favourite.as_ref().and_then(|f| Some((self.store.instances.iter().find(|i| i.id == f.0)?, f.1))) {

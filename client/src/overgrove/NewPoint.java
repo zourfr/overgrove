@@ -27,7 +27,7 @@ final class NewPoint extends Screen {
 
     @Override
     protected void init() {
-        name = new EditBox(font, width / 2 - 90, height / 2 - 8, 180, 18, title);
+        name = new EditBox(Fonts.menu(), width / 2 - 90, height / 2 - 8, 180, 18, title);
         name.setMaxLength(32);
         name.setValue(typed);
         name.setResponder(s -> typed = s);
@@ -52,9 +52,9 @@ final class NewPoint extends Screen {
 
     @Override
     public void extractBackground(GuiGraphicsExtractor g) {
-        Overgrove.box(g, width / 2 - 100, height / 2 - 32, 200, 64, Overgrove.PANEL);
-        g.text(font, "New waypoint", width / 2 - 90, height / 2 - 24, Overgrove.PINK);
-        g.text(font, "Enter saves, Escape cancels", width / 2 - 90, height / 2 + 17, Overgrove.MUTED);
+        Ui.round(g, width / 2 - 100, height / 2 - 32, 200, 64, 5, Ui.theme.solid());
+        g.text(Fonts.menu(), "New waypoint", width / 2 - 90, height / 2 - 24, Ui.theme.accent());
+        g.text(Fonts.menu(), "Enter saves, Escape cancels", width / 2 - 90, height / 2 + 17, Ui.theme.muted());
     }
 
     @Override

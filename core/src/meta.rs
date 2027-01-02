@@ -207,6 +207,8 @@ pub(crate) struct AssetIndex {
 #[derive(Deserialize)]
 pub(crate) struct JavaVersion {
     pub component: String,
+    #[serde(default, rename = "majorVersion")]
+    pub major: u32,
 }
 #[derive(Deserialize)]
 pub(crate) struct Logging {
