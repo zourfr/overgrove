@@ -744,6 +744,12 @@ impl Ui {
     pub fn has_photo(&self, key: &str) -> bool {
         self.photos.contains_key(key)
     }
+    #[cfg(windows)]
+    pub fn add_photo(&mut self, key: &str, i: &Image) {
+        if let Some(b) = self.bitmap(i) {
+            self.photos.insert(key.into(), Photo { b, size: [i.w as f32, i.h as f32], used: self.frame });
+        }
+    }
     #[cfg(not(windows))]
     pub fn add_photo(&mut self, key: &str, i: &Image) {
         self.photos.insert(key.into(), Photo { i: i.clone(), size: [i.w as f32, i.h as f32], used: self.frame });

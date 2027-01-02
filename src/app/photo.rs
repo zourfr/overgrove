@@ -211,6 +211,9 @@ impl App {
         let (y, mo, d, h, mi) = crate::win::date_now();
         #[cfg(not(windows))]
         let t = (y, mo, d, h, mi, 0);
+        #[cfg(windows)]
+        let stem = name([t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond]);
+        #[cfg(not(windows))]
         let stem = name([t.0, t.1, t.2, t.3, t.4, t.5]);
         // Half the size when the card refuses the full one.
         for size in [full, full.map(|v| v / 2)] {
