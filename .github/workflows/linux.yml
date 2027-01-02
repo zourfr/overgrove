@@ -64,6 +64,7 @@ jobs:
           REPO: ${{ github.repository }}
           GALLIUM_DRIVER: llvmpipe
       - name: Keep the lockfile, so Windows' own locked build finds the same crates
+        if: always()
         run: |
           git config user.name "overgrove-ci"
           git config user.email "ci@overgrove.local"

@@ -469,12 +469,13 @@ mod tests {
     use super::*;
     #[test]
     fn a_custom_skin_waits_for_its_account() {
-        let (own, alex, steve) = (r"C:\skins\Mine.png", "entity/player/slim/alex", "entity/player/wide/steve");
+        // An absolute path is the player's own file, whatever the drive is called.
+        let (own, alex, steve) = (if cfg!(windows) { r"C:\skins\Mine.png".to_string() } else { "/skins/Mine.png".to_string() }, "entity/player/slim/alex".to_string(), "entity/player/wide/steve".to_string());
         // With the account: the player's choice, whatever was worn offline.
-        assert_eq!(allowed(own, alex, true), own);
+        assert_eq!(allowed(&own, &alex, true), own);
         // Without: a default skin, and never a custom one, even if the settings file says so.
-        assert_eq!((allowed(own, "", false), allowed(own, own, false)), (steve.into(), steve.into()));
-        assert_eq!((allowed(own, alex, false), allowed(alex, "", false)), (alex.into(), alex.into()));
+        assert_eq!((allowed(&own, "", false), allowed(&own, &own, false)), (steve.clone(), steve.clone()));
+        assert_eq!((allowed(&own, &alex, false), allowed(&alex, "", false)), (alex.clone(), alex.clone()));
     }
 }
 fn pngs(d: &Path) -> Vec<(PathBuf, u64)> {
