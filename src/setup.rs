@@ -71,7 +71,7 @@ pub fn parts(v: &str) -> [u16; 3] {
 
 #[cfg(windows)]
 mod native {
-use super::aside;
+use super::*;
 /// The installed Overgrove is newer than this file: an old download must not take its place.
 /// When its version can't be read, installing goes on as usual.
 pub fn newer_installed() -> bool {
