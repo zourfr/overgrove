@@ -99,4 +99,4 @@ incremental = true
 # and the C library's own clock for the local time.
 [target.'cfg(not(windows))'.dependencies]
 arboard = "3"
-libc = "0.3"
+libc = "0.2"
