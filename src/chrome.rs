@@ -1,7 +1,6 @@
 //! The window without Windows' title bar. Windows still moves, snaps, resizes and closes it: it is only told which part of ours is which.
 //! Linux windows carry the desktop's own title bar, so the answer here is simply "off".
 #![allow(dead_code)]
-#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 #[cfg(windows)]
 use windows::Win32::{

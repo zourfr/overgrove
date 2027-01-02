@@ -55,6 +55,14 @@ pub fn newer_installed() -> bool {
 pub fn open_newer() -> bool {
     false
 }
+#[cfg(not(windows))]
+pub fn install(_menu: bool, _desktop: bool) -> std::result::Result<(), String> {
+    Err("An AppImage is already its own install".into())
+}
+#[cfg(not(windows))]
+pub fn open_installed() -> std::result::Result<(), String> {
+    Err("There is no other Overgrove installed".into())
+}
 
 pub fn parts(v: &str) -> [u16; 3] {
     let mut n = v.split(['.', '-']).map(|n| n.parse().unwrap_or(0));

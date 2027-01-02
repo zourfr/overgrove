@@ -33,6 +33,11 @@ impl Ask {
 }
 
 // Everything else speaks to Windows itself; Linux answers with its own quiet no-ops.
+/* ---------- progress on the taskbar button ---------- */
+pub const CLEAR: u8 = 0;
+pub const UNKNOWN: u8 = 1;
+pub const FILLING: u8 = 2;
+pub const RED: u8 = 4;
 #[cfg(windows)]
 mod native {
 
@@ -58,11 +63,6 @@ pub fn received(h: HWND, l: LPARAM) -> Option<Ask> {
     Some(Ask { id: id.into(), join: (!join.is_empty()).then(|| join.into()) })
 }
 
-/* ---------- progress on the taskbar button ---------- */
-pub const CLEAR: u8 = 0;
-pub const UNKNOWN: u8 = 1;
-pub const FILLING: u8 = 2;
-pub const RED: u8 = 4;
 /// Only from the window's own thread. Windows without a taskbar just says no.
 pub fn progress(h: HWND, percent: u32, state: u8) {
     unsafe {

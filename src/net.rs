@@ -158,17 +158,62 @@ fn decode_rest(data: &[u8], max: u32) -> Option<Image> {
 /// The rest of the formats, read by Overgrove's own decoders, and shrunk with the same care.
 #[cfg(not(windows))]
 fn decode_rest(data: &[u8], max: u32) -> Option<Image> {
-    let i = image::load_from_memory(data).ok()?;
-    let (orig_w, orig_h) = (i.width(), i.height());
-    if orig_w == 0 || orig_h == 0 || orig_w > 12000 || orig_h > 12000 {
-        return None;
-    }
+    // The crate reads JPEG, WebP and GIF. A PNG it won't take comes back by our own hand,
+    // because the pixels are the point, not the reader.
+    let i = match image::load_from_memory(data) {
+        Ok(i) => {
+            let (orig_w, orig_h) = (i.width(), i.height());
+            if orig_w == 0 || orig_h == 0 || orig_w > 12000 || orig_h > 12000 {
+                return None;
+            }
+            let k = (max as f32 / orig_w.max(orig_h) as f32).min(1.0);
+            let (w, h) = (((orig_w as f32 * k) as u32).max(1), ((orig_h as f32 * k) as u32).max(1));
+            let i = if w != orig_w || h != orig_h { i.resize_exact(w, h, image::imageops::FilterType::Triangle) } else { i };
+            let i = i.into_rgba8();
+            let (w, h) = (i.width(), i.height());
+            Image { w, h, px: i.into_raw() }
+        }
+        Err(_) => {
+            let i = crate::tex::decode(data)?;
+            shrink(&i, i.w, i.h, max)
+        }
+    };
+    Some(i)
+}
+
+/// Makes a picture smaller by averaging the box of pixels each new one stands for.
+fn shrink(i: &Image, orig_w: u32, orig_h: u32, max: u32) -> Image {
     let k = (max as f32 / orig_w.max(orig_h) as f32).min(1.0);
     let (w, h) = (((orig_w as f32 * k) as u32).max(1), ((orig_h as f32 * k) as u32).max(1));
-    let i = if w != orig_w || h != orig_h { i.resize_exact(w, h, image::imageops::FilterType::Triangle) } else { i };
-    let i = i.into_rgba8();
-    let (w, h) = (i.width(), i.height());
-    Some(Image { w, h, px: i.into_raw() })
+    if w == orig_w && h == orig_h {
+        return i.clone();
+    }
+    let mut px = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        let y0 = (y as u64 * orig_h as u64 / h as u64) as u32;
+        let y1 = ((((y + 1) as u64 * orig_h as u64 / h as u64) as u32).max(y0 + 1)).min(orig_h);
+        for x in 0..w {
+            let x0 = (x as u64 * orig_w as u64 / w as u64) as u32;
+            let x1 = ((((x + 1) as u64 * orig_w as u64 / w as u64) as u32).max(x0 + 1)).min(orig_w);
+            let (mut r, mut g, mut b, mut a, mut n) = (0u32, 0u32, 0u32, 0u32, 0u32);
+            for yy in y0..y1 {
+                for xx in x0..x1 {
+                    let k = ((yy * orig_w + xx) * 4) as usize;
+                    r += i.px[k] as u32;
+                    g += i.px[k + 1] as u32;
+                    b += i.px[k + 2] as u32;
+                    a += i.px[k + 3] as u32;
+                    n += 1;
+                }
+            }
+            let k = ((y * w + x) * 4) as usize;
+            px[k] = (r / n) as u8;
+            px[k + 1] = (g / n) as u8;
+            px[k + 2] = (b / n) as u8;
+            px[k + 3] = (a / n) as u8;
+        }
+    }
+    Image { w, h, px }
 }
 
 /// The skin a player wears now, by name: Mojang's own public service.

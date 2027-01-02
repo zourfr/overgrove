@@ -664,6 +664,7 @@ struct Overgrove {
     ui: Option<crate::ui::Ui>,
     app: Option<crate::app::App>,
     gfx: Gfx,
+    scene: Scene,
     isle: Option<gl::Isle>,
     last: Instant,
     seen: f32,

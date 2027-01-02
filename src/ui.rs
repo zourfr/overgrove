@@ -543,7 +543,7 @@ impl Ui {
         unsafe { self.brush.SetColor(&D2D1_COLOR_F { r: c[0], g: c[1], b: c[2], a: c[3] * self.alpha }) };
         &self.brush
     }
-    pub fn fill(&self, a: Rect, radius: f32, c: Rgba) {
+    pub fn fill(&mut self, a: Rect, radius: f32, c: Rgba) {
         let c = [c[0], c[1], c[2], c[3] * self.alpha];
         #[cfg(windows)]
         unsafe {
@@ -558,7 +558,7 @@ impl Ui {
             self.over = true;
         }
     }
-    pub fn line(&self, a: Rect, radius: f32, c: Rgba) {
+    pub fn line(&mut self, a: Rect, radius: f32, c: Rgba) {
         let c = [c[0], c[1], c[2], c[3] * self.alpha];
         #[cfg(windows)]
         unsafe {
@@ -567,7 +567,7 @@ impl Ui {
         #[cfg(not(windows))]
         self.paint.line(a, radius, c);
     }
-    pub fn segment(&self, a: [f32; 2], b: [f32; 2], width: f32, c: Rgba) {
+    pub fn segment(&mut self, a: [f32; 2], b: [f32; 2], width: f32, c: Rgba) {
         let c = [c[0], c[1], c[2], c[3] * self.alpha];
         #[cfg(windows)]
         unsafe {
@@ -641,7 +641,8 @@ impl Ui {
         }
         #[cfg(not(windows))]
         {
-            self.read_out(s, r(x, y, self.paint.measure(s, size, bold).min(w), size * 1.3));
+            let tw = self.paint.measure(s, size, bold).min(w);
+            self.read_out(s, r(x, y, tw, size * 1.3));
             self.paint.text(s, x, y, w, size, bold, [c[0], c[1], c[2], c[3] * self.alpha]);
         }
     }
