@@ -825,7 +825,7 @@ impl Ui {
         self.nodes.push(Node { key, role: Role::Button, name: name.into(), value: "named".into(), on: None, at: a });
         self.asked.contains(&key)
     }
-    pub fn focus_ring(&self, key: u64, a: Rect, radius: f32) {
+    pub fn focus_ring(&mut self, key: u64, a: Rect, radius: f32) {
         if self.live && self.focus == Some(key) && self.keyboard {
             self.line(a.grow(3.0), radius + 3.0, self.theme.ring);
         }
