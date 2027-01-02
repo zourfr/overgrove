@@ -38,6 +38,7 @@ static DOWN: AtomicU32 = AtomicU32::new(0);
 
 #[cfg(windows)]
 mod native {
+use super::*;
 
 pub fn on() -> bool {
     ON.load(Relaxed)

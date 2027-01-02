@@ -40,6 +40,7 @@ pub const FILLING: u8 = 2;
 pub const RED: u8 = 4;
 #[cfg(windows)]
 mod native {
+use super::*;
 
 const ASKED: usize = 0x4F47;
 /// Shows the Overgrove that is already open, and passes on what this start was for.

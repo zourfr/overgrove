@@ -2,6 +2,7 @@
 use std::path::{Path, PathBuf};
 #[cfg(windows)]
 mod win32 {
+use super::*;
 use windows::{
     Win32::{
         Foundation::*,
