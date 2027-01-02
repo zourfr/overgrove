@@ -155,10 +155,20 @@ fn decode_rest(data: &[u8], max: u32) -> Option<Image> {
     }
 }
 
-/// The reader Linux still waits for; PNG went above, so the icons it covers are already there.
+/// The rest of the formats, read by Overgrove's own decoders, and shrunk with the same care.
 #[cfg(not(windows))]
-fn decode_rest(_: &[u8], _: u32) -> Option<Image> {
-    None
+fn decode_rest(data: &[u8], max: u32) -> Option<Image> {
+    let i = image::load_from_memory(data).ok()?;
+    let (orig_w, orig_h) = (i.width(), i.height());
+    if orig_w == 0 || orig_h == 0 || orig_w > 12000 || orig_h > 12000 {
+        return None;
+    }
+    let k = (max as f32 / orig_w.max(orig_h) as f32).min(1.0);
+    let (w, h) = (((orig_w as f32 * k) as u32).max(1), ((orig_h as f32 * k) as u32).max(1));
+    let i = if w != orig_w || h != orig_h { i.resize_exact(w, h, image::imageops::FilterType::Triangle) } else { i };
+    let i = i.into_rgba8();
+    let (w, h) = (i.width(), i.height());
+    Some(Image { w, h, px: i.into_raw() })
 }
 
 /// The skin a player wears now, by name: Mojang's own public service.
@@ -213,8 +223,6 @@ pub(crate) fn base64(s: &str) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    // The unix half cannot yet shrink or read the other formats; it joins when the pictures do.
-    #[cfg(windows)]
     #[test]
     fn picture_preserves_rgba_channels() {
         let red = Image {

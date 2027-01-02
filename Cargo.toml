@@ -28,6 +28,8 @@ glow = "0.16"
 # The GL context the island draws through, on a pixel buffer of its own.
 glutin = "0.32"
 raw-window-handle = "0.6"
+# The rest of the pictures: JPEG, WebP and GIF, read by Overgrove itself.
+image = { version = "0.25", default-features = false, features = ["jpeg", "webp", "gif"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 raw-window-handle = "0.6"

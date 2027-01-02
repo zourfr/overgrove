@@ -509,6 +509,9 @@ pub struct Isle {
     fbo: glow::NativeFramebuffer,
     colour: glow::NativeTexture,
     depth: glow::NativeRenderbuffer,
+    fbo_msaa: glow::NativeFramebuffer,
+    colour_msaa: glow::NativeRenderbuffer,
+    depth_msaa: glow::NativeRenderbuffer,
     size: (u32, u32),
     tiles: glow::NativeTexture,
     tile_names: Tiles,
@@ -606,6 +609,19 @@ impl Isle {
             gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(colour), 0);
             gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::RENDERBUFFER, Some(depth));
 
+            // The same picture with four samples a pixel, so the edges are smooth as on Windows;
+            // it is drawn whole and resolved into the plain one before anyone reads it.
+            let colour_msaa = gl.create_renderbuffer().expect("the island's smooth picture");
+            gl.bind_renderbuffer(glow::RENDERBUFFER, Some(colour_msaa));
+            gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, 4, glow::RGBA8, 8, 8);
+            let depth_msaa = gl.create_renderbuffer().expect("the island's smooth depth");
+            gl.bind_renderbuffer(glow::RENDERBUFFER, Some(depth_msaa));
+            gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, 4, glow::DEPTH_COMPONENT24, 8, 8);
+            let fbo_msaa = gl.create_framebuffer().expect("the island's smooth frame");
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo_msaa));
+            gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::RENDERBUFFER, Some(colour_msaa));
+            gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::RENDERBUFFER, Some(depth_msaa));
+
             // The block textures: one array, one layer a name, five mips deep.
             let tiles = gl.create_texture().expect("the block textures");
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(tiles));
@@ -648,6 +664,9 @@ impl Isle {
                 fbo,
                 colour,
                 depth,
+                fbo_msaa,
+                colour_msaa,
+                depth_msaa,
                 size: (0, 0),
                 tiles,
                 tile_names: Tiles::default(),
@@ -762,6 +781,10 @@ impl Isle {
                 self.gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, w as i32, h as i32, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None));
                 self.gl.bind_renderbuffer(glow::RENDERBUFFER, Some(self.depth));
                 self.gl.renderbuffer_storage(glow::RENDERBUFFER, glow::DEPTH_COMPONENT24, w as i32, h as i32);
+                self.gl.bind_renderbuffer(glow::RENDERBUFFER, Some(self.colour_msaa));
+                self.gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, 4, glow::RGBA8, w as i32, h as i32);
+                self.gl.bind_renderbuffer(glow::RENDERBUFFER, Some(self.depth_msaa));
+                self.gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, 4, glow::DEPTH_COMPONENT24, w as i32, h as i32);
                 self.size = (w, h);
             }
 
@@ -828,9 +851,9 @@ impl Isle {
             }
             self.gl.disable(glow::POLYGON_OFFSET_FILL);
 
-            /* the picture itself */
+            /* the picture itself, four samples a pixel */
             self.gl.viewport(0, 0, w as i32, h as i32);
-            self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
+            self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo_msaa));
             self.gl.clear_color(0.0, 0.0, 0.0, 1.0);
             self.gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
             self.gl.active_texture(glow::TEXTURE2);
@@ -882,7 +905,11 @@ impl Isle {
             self.gl.depth_mask(true);
             self.gl.disable(glow::BLEND);
 
-            /* the picture comes home */
+            /* the smooth picture resolves into the plain one, and that one comes home */
+            self.gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.fbo_msaa));
+            self.gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(self.fbo));
+            self.gl.blit_framebuffer(0, 0, w as i32, h as i32, 0, 0, w as i32, h as i32, glow::COLOR_BUFFER_BIT, glow::NEAREST);
+            self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
             let mut px = vec![0u8; (w * h * 4) as usize];
             self.gl.read_pixels(0, 0, w as i32, h as i32, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(Some(&mut px)));
             for y in 0..h as usize / 2 {
